@@ -138,10 +138,8 @@
 #include "syscalls.h"
 #include "envutil.h"
 #include "rbp_key.h"
-#include "net_ui.h"
 #include "rbp_abi.h"
 #include "ui_overlay.h"
-#include "net_ui.h"
 
 #include <errno.h>
 #include <fcntl.h>
@@ -2645,19 +2643,6 @@ void menu_present_frame(void *real_fb, const void *shadow_fb, int w, int h, int 
      * On Browse, Source, Utility, etc. do NOT clip so rbp's native UI is never overwritten.
      * Note: We do NOT clip the top-bar button ({936, 6, 1068, 44}) because shadow_fb
      * provides the clean native top-bar background for net_strip_paint to draw over. */
-    if (rbp_perf_screen()) {
-        if (net_ui_is_open()) {
-            rects[num_rects++] = (struct clip_rect){ 0, 50, w, 580 };
-        }
-    }
-
-    /* Paint the top-bar Wi-Fi & BT strip into shadow_fb before copying to real_fb.
-     * This guarantees single-pass atomic blit without any 60Hz flickering.
-     * Strictly gated on performance screen and top menu band closed. */
-    if (rbp_perf_screen() && !menu_is_open()) {
-        net_ui_paint_strip((void *)shadow_fb, w, h, pitch_px, bpp);
-    }
-
     static int s_was_any_open = 0;
 
     /* Fast path: no overlays active */

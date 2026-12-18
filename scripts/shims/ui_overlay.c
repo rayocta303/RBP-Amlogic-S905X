@@ -1,7 +1,6 @@
 #define _GNU_SOURCE
 #include "ui_overlay.h"
 #include "menu_font.h"
-#include "net_info.h"
 #include "pointsrc.h"
 #include "rbp_abi.h"
 #include "rbp_key.h"
@@ -134,26 +133,8 @@ static void ov_text_center(const struct menu_view *v, int x0, int y0, int x1, in
 
 void ui_overlay_draw(const struct menu_view *v, int browse_mode)
 {
-    if (!v || !v->pix || v->dw < 1280 || v->dh < 800)
-        return;
-
-    char ip[64], host[64], info_str[128];
-    get_system_net_info(ip, sizeof(ip), host, sizeof(host));
-
-    unsigned int bg_dark   = 0x0014161a;
-    unsigned int ink_green = 0x0044dd66;
-
-    if (browse_mode == BROWSE_MODE_UTILITY) {
-        /* UTILITY screen (mode 7): Header bar spans y 0..49.
-         * Left has "UTILITY". Right space (x 430..1270, y 8..44) displays IP info. */
-        if (host[0])
-            snprintf(info_str, sizeof(info_str), "IP: %s  (%s)", ip, host);
-        else
-            snprintf(info_str, sizeof(info_str), "IP: %s", ip);
-
-        int line_fy = 8 + ((42 - 8) - MENU_FONT_LINE) / 2;
-        ov_text(v, 430, line_fy, info_str, bg_dark, ink_green, 430, 1270);
-    }
+    (void)v;
+    (void)browse_mode;
 }
 
 int ui_overlay_touch(int down, int x, int y, int browse_mode)
