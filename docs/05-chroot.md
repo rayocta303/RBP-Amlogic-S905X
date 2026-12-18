@@ -50,8 +50,7 @@ Extracted at `/opt/rblive4/rbx3-run` (~200–250 MB total):
         ├── knobshim.so    # MIDI controller translation shim
         ├── audioshim.so   # ALSA low-latency audio router
         ├── netshim.so     # Pro DJ Link interface rewriter
-        ├── crashcatch.so  # POSIX signal guard
-        └── librx3_core.so # Performance mods hook runtime by @dj_ventotto
+        └── crashcatch.so  # POSIX signal guard
 ```
 
 ---
@@ -69,8 +68,7 @@ RX3=/path/to/extracted/XDJRX3-rootfs DFB="$PWD/work/dfb" scripts/build-chroot.sh
 2. Stages Pioneer GUI asset tables (`imagedata.dat`, `fontdata.dat`, `pset`, `system`).
 3. Applies binary patches to `rbp` (disables vendor board checks and watchdog).
 4. Compiles and installs all shims with soft-float EABI flags (`-mfloat-abi=soft -march=armv7-a`).
-5. Copies `librx3_core.so` and mod assets into place.
-6. Packages the output into `work/rbx3-s905x.tgz`.
+5. Packages the output into `work/rbx3-s905x.tgz`.
 
 ---
 

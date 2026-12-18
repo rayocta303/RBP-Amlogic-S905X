@@ -244,10 +244,6 @@ static void check_debug_key_cmd(void)
             net_open();
             s_dirty = 1;
         } else if (strcmp(cmd, "tab2") == 0) {
-            net_set_tab(NET_TAB_MODS);
-            net_open();
-            s_dirty = 1;
-        } else if (strcmp(cmd, "tab3") == 0) {
             net_set_tab(NET_TAB_STATUS);
             net_open();
             s_dirty = 1;
@@ -400,25 +396,6 @@ int net_ui_touch(int down, int x, int y)
     } else if (act == NET_ACT_SET_TAB) {
         pointsrc_log("net_ui: tab switched to %d", val);
         s_dirty = 1;
-    } else if (act == NET_ACT_TOP_KEY) {
-        pointsrc_log("net_ui: top button KEY tapped -> select KEY pad row");
-        tscfake_emit(1, 1135, 390);
-        tscfake_emit(0, 1135, 390);
-    } else if (act == NET_ACT_TOP_STEMS) {
-        pointsrc_log("net_ui: top button STEMS tapped -> select STEMS pad row");
-        tscfake_emit(1, 1225, 390);
-        tscfake_emit(0, 1225, 390);
-    } else if (act == NET_ACT_TOP_RMX) {
-        pointsrc_log("net_ui: top button RMX tapped");
-        send_rx_key(0x0400, OP_PRESS, 0, 0);
-        send_rx_key(0x0400, OP_RELEASE, 0, 0);
-    } else if (act == NET_ACT_TOP_FXMOD) {
-        pointsrc_log("net_ui: top button FX MOD tapped -> open MOD MENU");
-        s_st.wifi_enabled = s_st.wifi_enabled; /* refresh */
-        net_open();
-        net_ui_touch(1, NET_TAB2_X0 + 10, NET_TAB_Y0 + 10);
-        net_ui_touch(0, NET_TAB2_X0 + 10, NET_TAB_Y0 + 10);
-        s_dirty = 1;
     } else if (act == NET_ACT_WIFI_TOGGLE) {
         s_st.wifi_enabled = !s_st.wifi_enabled;
         s_dirty = 1;
@@ -444,10 +421,6 @@ int net_ui_touch(int down, int x, int y)
         s_dirty = 1;
         pointsrc_log("net_ui: restart network requested");
         net_send_cmd("restart_net\n");
-    } else if (act == NET_ACT_MOD_RESTART) {
-        s_dirty = 1;
-        pointsrc_log("net_ui: restart rblive4 requested from mod menu");
-        system("systemctl restart rblive4 2>/dev/null || systemctl restart rbp 2>/dev/null || pkill -9 rbp &");
     }
 
     if (s_pressed_val != val) {

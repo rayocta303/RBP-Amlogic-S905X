@@ -37,7 +37,6 @@ There is no CPU emulation. The genuine `rbp` executable executes at full native 
 │  │  (ProDJ    (FLX6/FLX4 (ALSA 4-Ch    (1280x800   (SIGSEGV guard)        ││
 │  │   Link)     MIDI Map)  S24_3LE)      Shadow FB)                        ││
 │  │                                                                        ││
-│  │   librx3_core.so (Performance Mods Hook Suite by @dj_ventotto)         ││
 │  │   libdirectfb_fbdev.so (Single-page fbdev direct presentation)         ││
 │  └────────────────────────────────────────────────────────────────────────┘│
 │         ▲            ▲               ▲                   ▲                 │
@@ -66,4 +65,3 @@ There is no CPU emulation. The genuine `rbp` executable executes at full native 
 
 This project is an independent implementation built upon:
 * **[salesforcedoc/rbpi4b](https://github.com/salesforcedoc/rbpi4b)** by `@salesforcedoc` / `@i.erhan.es` (Base shims, DirectFB patches, and touch translation).
-* **[@dj_ventotto](https://www.instagram.com/dj_ventotto/)** (XDJ-RX3 performance mod suite: `librx3_core.so`, Stems separation, Harmonic Mixing, Bright Theme).

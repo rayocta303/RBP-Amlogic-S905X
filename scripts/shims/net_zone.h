@@ -10,7 +10,7 @@
  * 2. Network Settings Overlay (x: 0..1279, y: 50..579).
  *    Bottom decks (y: 580..800) remain 100% visible and responsive to DJ touch.
  *    - Header (y: 50..92) with Title & Close button [CLOSE] (x: 1140..1240, y: 54..88).
- *    - Tab Bar (y: 96..134) with 4 tabs: WI-FI, HOTSPOT / AP, MOD MENU, STATUS / IP.
+ *    - Tab Bar (y: 96..134) with 3 tabs: WI-FI, HOTSPOT / AP, STATUS / IP.
  *    - Content Body (x: 40..1240, y: 140..576).
  */
 
@@ -19,16 +19,7 @@
 
 #include "menu_zone.h"   /* MZ_FEED_NONE, MZ_FEED_TAKEN */
 
-/* --- Top Header Mod Buttons & Button Strip Geometry (x: 580..1066, y: 8..44) --- */
-#define NET_TOP_KEY_X0     580
-#define NET_TOP_KEY_X1     655
-#define NET_TOP_STEMS_X0   665
-#define NET_TOP_STEMS_X1   750
-#define NET_TOP_RMX_X0     760
-#define NET_TOP_RMX_X1     835
-#define NET_TOP_FXMOD_X0   845
-#define NET_TOP_FXMOD_X1   925
-
+/* --- Top Bar Network Status Strip Geometry (x: 939..1066, y: 8..44) --- */
 #define NET_STRIP_X0       939
 #define NET_STRIP_X1      1066
 #define NET_STRIP_Y0         8
@@ -58,19 +49,17 @@
 #define NET_CLOSE_Y0        54
 #define NET_CLOSE_Y1        88
 
-/* Tab Bar (4 evenly distributed tabs across x: 40..1240) */
-#define NET_TABS_COUNT       4
+/* Tab Bar (3 evenly distributed tabs across x: 40..1240) */
+#define NET_TABS_COUNT       3
 #define NET_TAB_Y0          96
 #define NET_TAB_Y1         134
 
 #define NET_TAB0_X0         40    /* WI-FI */
-#define NET_TAB0_X1        331
-#define NET_TAB1_X0        343    /* HOTSPOT / AP */
-#define NET_TAB1_X1        634
-#define NET_TAB2_X0        646    /* MOD MENU */
-#define NET_TAB2_X1        937
-#define NET_TAB3_X0        949    /* STATUS / IP */
-#define NET_TAB3_X1       1240
+#define NET_TAB0_X1        432
+#define NET_TAB1_X0        444    /* HOTSPOT / AP */
+#define NET_TAB1_X1        836
+#define NET_TAB2_X0        848    /* STATUS / IP */
+#define NET_TAB2_X1       1240
 
 /* Content Area */
 #define NET_BODY_X0         40
@@ -102,35 +91,10 @@
 #define NET_ROW_CONNECT_X0 1060
 #define NET_ROW_CONNECT_X1 1220
 
-/* Mod Menu Geometry (Tab 2) */
-#define NET_MOD_PAD_Y0     174
-#define NET_MOD_PAD_Y1     218
-#define NET_MOD_PAD0_X0     60
-#define NET_MOD_PAD0_X1    330
-#define NET_MOD_PAD1_X0    350
-#define NET_MOD_PAD1_X1    620
-#define NET_MOD_PAD2_X0    640
-#define NET_MOD_PAD2_X1    910
-#define NET_MOD_PAD3_X0    930
-#define NET_MOD_PAD3_X1   1220
-
-#define NET_MOD_ROW_Y0(i)  (270 + (i) * 44)
-#define NET_MOD_ROW_Y1(i)  (NET_MOD_ROW_Y0(i) + 36)
-#define NET_MOD_TOGGLE_L_X0 500
-#define NET_MOD_TOGGLE_L_X1 610
-#define NET_MOD_TOGGLE_R_X0 1100
-#define NET_MOD_TOGGLE_R_X1 1210
-
-#define NET_MOD_APPLY_X0   880
-#define NET_MOD_APPLY_X1  1220
-#define NET_MOD_APPLY_Y0   514
-#define NET_MOD_APPLY_Y1   564
-
 /* Tab IDs */
 enum {
     NET_TAB_WIFI = 0,
     NET_TAB_HOTSPOT,
-    NET_TAB_MODS,
     NET_TAB_STATUS
 };
 
@@ -138,19 +102,13 @@ enum {
 enum {
     TARGET_NONE = 0,
     TARGET_STRIP,
-    TARGET_TOP_KEY,
-    TARGET_TOP_STEMS,
-    TARGET_TOP_RMX,
-    TARGET_TOP_FXMOD,
     TARGET_CLOSE,
     TARGET_TAB0,
     TARGET_TAB1,
     TARGET_TAB2,
-    TARGET_TAB3,
     TARGET_TOGGLE,
     TARGET_ACTION,
-    TARGET_ROW_CONNECT,
-    TARGET_MOD_APPLY
+    TARGET_ROW_CONNECT
 };
 
 /* Actions emitted by touch release */
@@ -159,18 +117,11 @@ enum {
     NET_ACT_OPEN,
     NET_ACT_CLOSE,
     NET_ACT_SET_TAB,        /* val = tab index */
-    NET_ACT_TOP_KEY,
-    NET_ACT_TOP_STEMS,
-    NET_ACT_TOP_RMX,
-    NET_ACT_TOP_FXMOD,
     NET_ACT_WIFI_TOGGLE,
     NET_ACT_WIFI_SCAN,
     NET_ACT_WIFI_CONNECT,   /* val = network row index */
     NET_ACT_HOTSPOT_TOGGLE,
-    NET_ACT_NET_RESTART,
-    NET_ACT_MOD_PAD,        /* val = 0..3 */
-    NET_ACT_MOD_TOGGLE,     /* val = 0..9 */
-    NET_ACT_MOD_RESTART
+    NET_ACT_NET_RESTART
 };
 
 /* State Queries & Manipulation */

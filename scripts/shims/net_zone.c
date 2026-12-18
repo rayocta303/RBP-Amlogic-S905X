@@ -58,25 +58,9 @@ int net_feed(int down, int x, int y, int *act, int *val)
     if (act) *act = NET_ACT_NONE;
     if (val) *val = 0;
 
-    /* When closed: check if finger hits top header buttons or strip pill */
+    /* When closed: check if finger hits the network status strip pill */
     if (!s_open) {
         if (down) {
-            if (in_rect(x, y, NET_TOP_KEY_X0 - 5, 0, NET_TOP_KEY_X1 + 5, 48)) {
-                s_pressed_target = TARGET_TOP_KEY;
-                return MZ_FEED_TAKEN;
-            }
-            if (in_rect(x, y, NET_TOP_STEMS_X0 - 5, 0, NET_TOP_STEMS_X1 + 5, 48)) {
-                s_pressed_target = TARGET_TOP_STEMS;
-                return MZ_FEED_TAKEN;
-            }
-            if (in_rect(x, y, NET_TOP_RMX_X0 - 5, 0, NET_TOP_RMX_X1 + 5, 48)) {
-                s_pressed_target = TARGET_TOP_RMX;
-                return MZ_FEED_TAKEN;
-            }
-            if (in_rect(x, y, NET_TOP_FXMOD_X0 - 5, 0, NET_TOP_FXMOD_X1 + 5, 48)) {
-                s_pressed_target = TARGET_TOP_FXMOD;
-                return MZ_FEED_TAKEN;
-            }
             if (in_rect(x, y, NET_HIT_STRIP_X0, NET_HIT_STRIP_Y0, NET_HIT_STRIP_X1, NET_HIT_STRIP_Y1)) {
                 s_pressed_target = TARGET_STRIP;
                 return MZ_FEED_TAKEN;
@@ -86,22 +70,6 @@ int net_feed(int down, int x, int y, int *act, int *val)
             int prev = s_pressed_target;
             s_pressed_target = TARGET_NONE;
 
-            if (prev == TARGET_TOP_KEY && in_rect(x, y, NET_TOP_KEY_X0 - 8, 0, NET_TOP_KEY_X1 + 8, 48)) {
-                if (act) *act = NET_ACT_TOP_KEY;
-                return MZ_FEED_TAKEN;
-            }
-            if (prev == TARGET_TOP_STEMS && in_rect(x, y, NET_TOP_STEMS_X0 - 8, 0, NET_TOP_STEMS_X1 + 8, 48)) {
-                if (act) *act = NET_ACT_TOP_STEMS;
-                return MZ_FEED_TAKEN;
-            }
-            if (prev == TARGET_TOP_RMX && in_rect(x, y, NET_TOP_RMX_X0 - 8, 0, NET_TOP_RMX_X1 + 8, 48)) {
-                if (act) *act = NET_ACT_TOP_RMX;
-                return MZ_FEED_TAKEN;
-            }
-            if (prev == TARGET_TOP_FXMOD && in_rect(x, y, NET_TOP_FXMOD_X0 - 8, 0, NET_TOP_FXMOD_X1 + 8, 48)) {
-                if (act) *act = NET_ACT_TOP_FXMOD;
-                return MZ_FEED_TAKEN;
-            }
             if (prev == TARGET_STRIP && in_rect(x, y, NET_HIT_STRIP_X0, NET_HIT_STRIP_Y0, NET_HIT_STRIP_X1, NET_HIT_STRIP_Y1)) {
                 s_open = 1;
                 if (act) *act = NET_ACT_OPEN;
@@ -151,7 +119,7 @@ int net_feed(int down, int x, int y, int *act, int *val)
             return MZ_FEED_TAKEN;
         }
 
-        /* Tabs (4 Tabs: WI-FI, HOTSPOT, MODS, STATUS) */
+        /* Tabs (3 Tabs: WI-FI, HOTSPOT / AP, STATUS / IP) */
         if (in_rect(x, y, NET_TAB0_X0, NET_TAB_Y0, NET_TAB0_X1, NET_TAB_Y1)) {
             s_pressed_target = TARGET_TAB0;
             return MZ_FEED_TAKEN;
@@ -163,18 +131,6 @@ int net_feed(int down, int x, int y, int *act, int *val)
         if (in_rect(x, y, NET_TAB2_X0, NET_TAB_Y0, NET_TAB2_X1, NET_TAB_Y1)) {
             s_pressed_target = TARGET_TAB2;
             return MZ_FEED_TAKEN;
-        }
-        if (in_rect(x, y, NET_TAB3_X0, NET_TAB_Y0, NET_TAB3_X1, NET_TAB_Y1)) {
-            s_pressed_target = TARGET_TAB3;
-            return MZ_FEED_TAKEN;
-        }
-
-        /* Mod Menu (Tab 2): Restart RBP / Apply button */
-        if (s_tab == NET_TAB_MODS) {
-            if (in_rect(x, y, NET_MOD_APPLY_X0, NET_MOD_APPLY_Y0, NET_MOD_APPLY_X1, NET_MOD_APPLY_Y1)) {
-                s_pressed_target = TARGET_MOD_APPLY;
-                return MZ_FEED_TAKEN;
-            }
         }
 
         /* Main Toggle / Action Button in Control Bar */
@@ -233,20 +189,9 @@ int net_feed(int down, int x, int y, int *act, int *val)
             return MZ_FEED_TAKEN;
         }
         if (prev == TARGET_TAB2 && in_rect(x, y, NET_TAB2_X0, NET_TAB_Y0, NET_TAB2_X1, NET_TAB_Y1)) {
-            s_tab = NET_TAB_MODS;
-            if (act) *act = NET_ACT_SET_TAB;
-            if (val) *val = NET_TAB_MODS;
-            return MZ_FEED_TAKEN;
-        }
-        if (prev == TARGET_TAB3 && in_rect(x, y, NET_TAB3_X0, NET_TAB_Y0, NET_TAB3_X1, NET_TAB_Y1)) {
             s_tab = NET_TAB_STATUS;
             if (act) *act = NET_ACT_SET_TAB;
             if (val) *val = NET_TAB_STATUS;
-            return MZ_FEED_TAKEN;
-        }
-
-        if (prev == TARGET_MOD_APPLY && in_rect(x, y, NET_MOD_APPLY_X0, NET_MOD_APPLY_Y0, NET_MOD_APPLY_X1, NET_MOD_APPLY_Y1)) {
-            if (act) *act = NET_ACT_MOD_RESTART;
             return MZ_FEED_TAKEN;
         }
 

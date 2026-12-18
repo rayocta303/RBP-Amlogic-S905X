@@ -347,44 +347,12 @@ void net_strip_paint(const struct menu_view *v,
      */
 
     /*
-     * Top Header Mod Buttons & Network Status:
-     * - KEY: x 580..655, y 8..44
-     * - STEMS: x 665..750, y 8..44
-     * - RMX: x 760..835, y 8..44
-     * - MODS: x 845..925, y 8..44
+     * Top Bar Network Status:
      * - Wi-Fi: x 939..1066, y 8..44
      * Placed cleanly in the top bar to leave ZOOM, GRID, STATUS & BEAT FX 100% native!
      */
 
-    /* 1. KEY button */
-    int key_prs = (pressed == TARGET_TOP_KEY);
-    unsigned int key_col = key_prs ? COL_ACCENT_HOV : COL_TEXT_WHITE;
-    np_fill(v, NET_TOP_KEY_X0, NET_STRIP_Y0 + 4, NET_TOP_KEY_X0, NET_STRIP_Y1 - 8, COL_BORDER_BRT);
-    np_text_center(v, NET_TOP_KEY_X0, NET_STRIP_Y0, NET_TOP_KEY_X1, NET_STRIP_Y1,
-                   "KEY", COL_CARD_BG, key_col);
-
-    /* 2. STEMS button */
-    int stems_prs = (pressed == TARGET_TOP_STEMS);
-    unsigned int stems_col = stems_prs ? COL_ACCENT_HOV : COL_TEXT_WHITE;
-    np_fill(v, NET_TOP_STEMS_X0 - 5, NET_STRIP_Y0 + 4, NET_TOP_STEMS_X0 - 5, NET_STRIP_Y1 - 8, COL_BORDER_BRT);
-    np_text_center(v, NET_TOP_STEMS_X0, NET_STRIP_Y0, NET_TOP_STEMS_X1, NET_STRIP_Y1,
-                   "STEMS", COL_CARD_BG, stems_col);
-
-    /* 3. RMX button */
-    int rmx_prs = (pressed == TARGET_TOP_RMX);
-    unsigned int rmx_col = rmx_prs ? COL_ACCENT_HOV : COL_TEXT_WHITE;
-    np_fill(v, NET_TOP_RMX_X0 - 5, NET_STRIP_Y0 + 4, NET_TOP_RMX_X0 - 5, NET_STRIP_Y1 - 8, COL_BORDER_BRT);
-    np_text_center(v, NET_TOP_RMX_X0, NET_STRIP_Y0, NET_TOP_RMX_X1, NET_STRIP_Y1,
-                   "RMX", COL_CARD_BG, rmx_col);
-
-    /* 4. FX MOD button */
-    int fxmod_prs = (pressed == TARGET_TOP_FXMOD);
-    unsigned int fxmod_col = fxmod_prs ? COL_ACCENT_HOV : COL_TEXT_WHITE;
-    np_fill(v, NET_TOP_FXMOD_X0 - 5, NET_STRIP_Y0 + 4, NET_TOP_FXMOD_X0 - 5, NET_STRIP_Y1 - 8, COL_BORDER_BRT);
-    np_text_center(v, NET_TOP_FXMOD_X0, NET_STRIP_Y0, NET_TOP_FXMOD_X1, NET_STRIP_Y1,
-                   "MODS", COL_CARD_BG, fxmod_col);
-
-    /* 5. Wi-Fi pill (Centered standalone Wi-Fi icon) */
+    /* Wi-Fi pill (Centered standalone Wi-Fi icon) */
     /* Left vertical divider line (|) at x=939 */
     np_fill(v, NET_STRIP_X0, NET_STRIP_Y0 + 4, NET_STRIP_X0, NET_STRIP_Y1 - 8, COL_BORDER_BRT);
 
@@ -441,12 +409,12 @@ void net_overlay_paint(const struct menu_view *v,
     np_text_center(v, NET_CLOSE_X0, NET_CLOSE_Y0, NET_CLOSE_X1, NET_CLOSE_Y1,
                    "CLOSE", close_fill, COL_TEXT_WHITE);
 
-    /* 3. Tab Bar (y: 96..134) - 4 sharp rectangular tabs across x: 40..1240 */
+    /* 3. Tab Bar (y: 96..134) - 3 sharp rectangular tabs across x: 40..1240 */
     const char *tab_names[NET_TABS_COUNT] = {
-        "WI-FI", "HOTSPOT / AP", "MOD MENU", "STATUS / IP"
+        "WI-FI", "HOTSPOT / AP", "STATUS / IP"
     };
-    int tab_x0[NET_TABS_COUNT] = { NET_TAB0_X0, NET_TAB1_X0, NET_TAB2_X0, NET_TAB3_X0 };
-    int tab_x1[NET_TABS_COUNT] = { NET_TAB0_X1, NET_TAB1_X1, NET_TAB2_X1, NET_TAB3_X1 };
+    int tab_x0[NET_TABS_COUNT] = { NET_TAB0_X0, NET_TAB1_X0, NET_TAB2_X0 };
+    int tab_x1[NET_TABS_COUNT] = { NET_TAB0_X1, NET_TAB1_X1, NET_TAB2_X1 };
 
     for (int i = 0; i < NET_TABS_COUNT; i++) {
         int is_act = (active_tab == i);
@@ -650,45 +618,6 @@ void net_overlay_paint(const struct menu_view *v,
         char cli_buf[64];
         snprintf(cli_buf, sizeof(cli_buf), "%d devices - Rekordbox / iPad", st->ap_clients);
         np_draw_table_row(v, 7, "CONNECTED CLIENTS", cli_buf, COL_TEXT_CYAN);
-
-    } else if (active_tab == NET_TAB_MODS) {
-        /* --- MOD MENU TAB --- */
-        /* Header Card */
-        np_rect(v, NET_BODY_X0, NET_CTRL_Y0, NET_BODY_X1, NET_CTRL_Y1, COL_CARD_BG, COL_BORDER);
-        int line_c = NET_CTRL_Y0 + ((NET_CTRL_Y1 - NET_CTRL_Y0) - MENU_FONT_LINE) / 2;
-        np_text(v, NET_BODY_X0 + 20, line_c, "RX3 Mod Control",
-                COL_CARD_BG, COL_TEXT_WHITE, NET_BODY_X0 + 20, 580);
-        np_text(v, 600, line_c, "Requires Restart to apply",
-                COL_CARD_BG, COL_TEXT_GRAY, 600, NET_BODY_X1 - 20);
-
-        /* Table Header (y: 192..214) */
-        np_fill(v, NET_BODY_X0, NET_WIFI_HDR_Y0, NET_BODY_X1, NET_WIFI_HDR_Y1, COL_HDR_BG);
-        np_fill(v, NET_BODY_X0, NET_WIFI_HDR_Y1, NET_BODY_X1, NET_WIFI_HDR_Y1, COL_DIVIDER);
-        np_fill(v, 590, NET_WIFI_HDR_Y0, 590, NET_WIFI_HDR_Y1, COL_DIVIDER);
-
-        int line_th = NET_WIFI_HDR_Y0 + ((NET_WIFI_HDR_Y1 - NET_WIFI_HDR_Y0) - MENU_FONT_LINE) / 2;
-        np_text(v, NET_BODY_X0 + 24, line_th, "MOD EXTENSION / MODULE", COL_HDR_BG, COL_TEXT_GRAY,
-                NET_BODY_X0 + 24, 580);
-        np_text(v, 605, line_th, "LOAD STATUS / RUNTIME", COL_HDR_BG, COL_TEXT_GRAY, 605, NET_BODY_X1 - 20);
-
-        /* Static mod list display — editable via mods.conf on target */
-        np_draw_table_row(v, 0, "core",                "Enabled - librx3_core.so",       COL_TEXT_GREEN);
-        np_draw_table_row(v, 1, "stems",               "Enabled - stemwave",              COL_TEXT_GREEN);
-        np_draw_table_row(v, 2, "theme-white",         "Enabled - bright theme",          COL_TEXT_GREEN);
-        np_draw_table_row(v, 3, "keyshift / key-match","Enabled",                         COL_TEXT_GREEN);
-        np_draw_table_row(v, 4, "browse-columns",      "Enabled",                         COL_TEXT_GREEN);
-        np_draw_table_row(v, 5, "beatjump-custom",     "Enabled",                         COL_TEXT_GREEN);
-        np_draw_table_row(v, 6, "colorfx-dual",        "Enabled",                         COL_TEXT_GREEN);
-        np_draw_table_row(v, 7, "now-playing + search","Enabled",                         COL_TEXT_GREEN);
-
-        /* Apply / Restart button */
-        int act_prs = (pressed_target == TARGET_MOD_APPLY);
-        unsigned int act_fill = act_prs ? COL_ACCENT_HOV : COL_ROW_BG;
-        np_rect(v, NET_MOD_APPLY_X0, NET_MOD_APPLY_Y0,
-                NET_MOD_APPLY_X1, NET_MOD_APPLY_Y1, act_fill, COL_BORDER_BRT);
-        np_text_center(v, NET_MOD_APPLY_X0, NET_MOD_APPLY_Y0,
-                       NET_MOD_APPLY_X1, NET_MOD_APPLY_Y1,
-                       "RESTART RBP", act_fill, COL_TEXT_WHITE);
 
     } else if (active_tab == NET_TAB_STATUS) {
         /* --- STATUS / IP TAB --- */
