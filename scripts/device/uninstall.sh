@@ -37,9 +37,6 @@
 #
 # RB_DEPLOY_ROOT overrides the tree:
 #   sudo RB_DEPLOY_ROOT=/srv/rblive4 sh uninstall.sh
-#
-# NOTE: this removes the whole rblive4 install. Taking the performance mod suite
-# off a unit you intend to KEEP is a different, smaller job: uninstall-mods.sh.
 
 set -eu
 

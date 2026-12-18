@@ -51,9 +51,6 @@ Conflicts=getty@tty1.service display-manager.service
 StartLimitIntervalSec=0
 
 [Service]
-LimitRTPRIO=99
-LimitMEMLOCK=infinity
-LimitRTTIME=infinity
 # start-rb.sh blocks until rbp exits (its own `while kill -0 "$RBP"` loop), so
 # simple is exactly right: systemd's idea of "running" is rbp's lifetime for
 # free, with no PID file and no forking.

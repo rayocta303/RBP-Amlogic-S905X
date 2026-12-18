@@ -108,19 +108,11 @@ chmod -R 755 "$RB_CHROOT/bin" "$RB_CHROOT/sbin" \
 # immediately and forever, which pegs a core — under rbp's RT priority 98 that
 # starves the render and audio threads. A FIFO with no writer blocks in poll()
 # instead, which is what rbp actually wants.
-for d in subucom_spi1.0 subucom_spi2.0 subucom_spi_rdy3.0 subucom_spi_rdy4.0; do
+for d in subucom_spi1.0 subucom_spi2.0 subucom_spi_rdy3.0 subucom_spi_rdy4.0 hidg0; do
     rm -f "$RB_CHROOT/dev/$d"
     mkfifo "$RB_CHROOT/dev/$d" 2>/dev/null || mknod "$RB_CHROOT/dev/$d" p
     chmod 666 "$RB_CHROOT/dev/$d" 2>/dev/null
 done
-
-# Real USB Gadget HID device (Pioneer XDJ-RX3 PC link)
-# If real character device /dev/hidg0 exists, keep it; only create dummy FIFO if absent.
-if [ ! -c "$RB_CHROOT/dev/hidg0" ] && [ ! -c /dev/hidg0 ]; then
-    rm -f "$RB_CHROOT/dev/hidg0"
-    mkfifo "$RB_CHROOT/dev/hidg0" 2>/dev/null || mknod "$RB_CHROOT/dev/hidg0" p
-fi
-chmod 666 "$RB_CHROOT/dev/hidg0" 2>/dev/null
 
 # --- regular-file stubs for ioctl-only devices ------------------------------
 #

@@ -533,13 +533,34 @@ static int comp_ready(struct client *c, int w, int h, int level)
 }
 
 /* One row into the client's zlib stream, converted if its format is not ours. */
-static int comp_feed_row(struct client *c, const uint16_t *row, int w)
+static int comp_feed_row(struct client *c, const uint16_t *row, int w, int enc)
 {
     if (vnc_pf_is_rgb565_le(&c->pf))
         return vnc_deflate_feed(c->z, (const uint8_t *)row, (size_t)w * 2);
 
     if (!c->conv_ok)
         return -1;
+    if (enc == VNC_ENC_TIGHT && c->pf.bits_per_pixel == 32 && c->pf.depth == 24 && c->pf.true_colour) {
+        size_t rowbytes = (size_t)w * 3;
+        int col;
+        if (rowbytes > c->rowcap) {
+            uint8_t *nb = realloc(c->rowbuf, rowbytes);
+            if (!nb)
+                return -1;
+            c->rowbuf = nb;
+            c->rowcap = rowbytes;
+        }
+        for (col = 0; col < w; col++) {
+            uint16_t p = row[col];
+            uint8_t r5 = (uint8_t)((p >> 11) & 0x1f);
+            uint8_t g6 = (uint8_t)((p >> 5)  & 0x3f);
+            uint8_t b5 = (uint8_t)(p & 0x1f);
+            c->rowbuf[col * 3 + 0] = (uint8_t)((r5 << 3) | (r5 >> 2));
+            c->rowbuf[col * 3 + 1] = (uint8_t)((g6 << 2) | (g6 >> 4));
+            c->rowbuf[col * 3 + 2] = (uint8_t)((b5 << 3) | (b5 >> 2));
+        }
+        return vnc_deflate_feed(c->z, c->rowbuf, rowbytes);
+    }
     {
         size_t rowbytes = (size_t)w * (size_t)c->conv.bytes;
         if (rowbytes > c->rowcap) {
@@ -588,13 +609,13 @@ static int comp_bands(struct client *c, const uint16_t *px, int w, int h,
  * own deflate buffer. Returns -1 on a failure the caller must drop the client for. */
 static int comp_deflate_band(struct client *c, const uint16_t *px, int w,
                              const struct vnc_band *b, const uint8_t **z,
-                             size_t *zlen)
+                             size_t *zlen, int enc)
 {
     int r, ok = 1;
 
     vnc_deflate_begin(c->z);
     for (r = b->y0; r < b->y1; r++)
-        if (comp_feed_row(c, px + (size_t)r * w, w) < 0) {
+        if (comp_feed_row(c, px + (size_t)r * w, w, enc) < 0) {
             ok = 0;
             break;
         }
@@ -655,7 +676,7 @@ static int send_comp_update(struct client *c, const uint16_t *px, int w, int h,
         size_t zlen;
         int chn;
 
-        if (comp_deflate_band(c, px, w, b, &z, &zlen) < 0)
+        if (comp_deflate_band(c, px, w, b, &z, &zlen, enc) < 0)
             return -1;
 
         /* THE WHOLE DIFFERENCE BETWEEN THE TWO ENCODINGS IS THIS ONE CHOICE. Tight
