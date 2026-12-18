@@ -50,31 +50,13 @@ extern double __strtod_internal(const char *nptr, char **endptr, int group);
 extern float __strtof_internal(const char *nptr, char **endptr, int group);
 extern long double __strtold_internal(const char *nptr, char **endptr, int group);
 
-/* Real-Time Scheduling stubs: prevents EPERM inside container/chroot when creating RT tasks */
-int pthread_attr_setschedpolicy(void *attr, int policy) {
-    (void)attr; (void)policy;
-    return 0;
-}
-
-int pthread_attr_setschedparam(void *attr, const void *param) {
-    (void)attr; (void)param;
-    return 0;
-}
-
-int pthread_setschedparam(unsigned long thread, int policy, const void *param) {
-    (void)thread; (void)policy; (void)param;
-    return 0;
-}
-
-int pthread_setschedprio(unsigned long thread, int prio) {
-    (void)thread; (void)prio;
-    return 0;
-}
-
-int sched_setscheduler(int pid, int policy, const void *param) {
-    (void)pid; (void)policy; (void)param;
-    return 0;
-}
+/* The RT-scheduling interposers (pthread_setschedparam, pthread_setschedprio,
+   pthread_attr_setschedpolicy, pthread_attr_setschedparam, sched_setscheduler)
+   live in audioshim.c's SCHED_RT section -- they used to be stubbed here, and
+   because this object is linked into audioshim.so that was two definitions of
+   the same symbol in one library. The audioshim section is authoritative: it
+   honours the SCHED_RT gate and its default (off) keeps rbp off RT, which is
+   what the old unconditional stubs did. */
 
 /* Forwarders for 64-bit time functions using direct kernel syscalls to avoid GLIBC_2.17 dependency */
 int __clock_gettime64(int clk_id, void *tp64) {
