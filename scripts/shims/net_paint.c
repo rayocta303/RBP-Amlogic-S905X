@@ -32,27 +32,27 @@ static unsigned int np_color(int bpp, int r, int g, int b)
                           (((b >> 3) & 0x1f)));
 }
 
-/* Palette Constants (Sampled directly from native RBP screens) */
+/* Palette Constants (Sampled directly from native Pioneer Rekordbox Browser screens) */
 #define COL_BLACK        np_color(v->bpp, 0, 0, 0)
-#define COL_DARK_BG      np_color(v->bpp, 8, 9, 12)         /* #08090c Deep black */
-#define COL_HDR_BG       np_color(v->bpp, 14, 16, 20)       /* #0e1014 Header bar */
-#define COL_CARD_BG      np_color(v->bpp, 20, 23, 28)       /* #14171c Card surface */
-#define COL_ROW_BG       np_color(v->bpp, 12, 13, 16)       /* #0c0d10 Dark row */
-#define COL_ROW_ALT      np_color(v->bpp, 17, 19, 24)       /* #111318 Alternate row */
-#define COL_ROW_ACTIVE   np_color(v->bpp, 12, 28, 50)       /* #0c1c32 Connected row */
-#define COL_BORDER       np_color(v->bpp, 42, 46, 54)       /* #2a2e36 Subtle border */
-#define COL_BORDER_BRT   np_color(v->bpp, 65, 72, 85)       /* #414855 Active border */
-#define COL_DIVIDER      np_color(v->bpp, 33, 32, 33)       /* #212021 Pioneer 1px divider */
-#define COL_PILL_BG      np_color(v->bpp, 22, 25, 32)       /* #161920 Top bar pill */
-#define COL_ACCENT_BLUE  np_color(v->bpp, 0, 125, 231)      /* #007de7 Pioneer Electric Blue */
-#define COL_ACCENT_HOV   np_color(v->bpp, 0, 160, 255)      /* Hover / pressed blue */
+#define COL_DARK_BG      np_color(v->bpp, 0, 0, 0)          /* #000000 Pure black browser canvas */
+#define COL_HDR_BG       np_color(v->bpp, 49, 48, 49)       /* #313031 Browser column header bar */
+#define COL_CARD_BG      np_color(v->bpp, 32, 32, 32)       /* #202020 Card surface */
+#define COL_ROW_BG       np_color(v->bpp, 41, 40, 41)       /* #292829 Browser alternate row */
+#define COL_ROW_ALT      np_color(v->bpp, 0, 0, 0)          /* #000000 Browser primary row */
+#define COL_ROW_ACTIVE   np_color(v->bpp, 82, 85, 82)       /* #525552 Browser selected / focused row */
+#define COL_BORDER       np_color(v->bpp, 49, 48, 49)       /* #313031 Subtle border */
+#define COL_BORDER_BRT   np_color(v->bpp, 74, 73, 74)       /* #4a494a Divider border */
+#define COL_DIVIDER      np_color(v->bpp, 74, 73, 74)       /* #4a494a Browser vertical column divider */
+#define COL_PILL_BG      np_color(v->bpp, 25, 25, 25)       /* #191919 Top bar pill */
+#define COL_ACCENT_BLUE  np_color(v->bpp, 0, 140, 240)      /* #008cf0 Pioneer Electric Blue */
+#define COL_ACCENT_HOV   np_color(v->bpp, 0, 165, 255)      /* Hover / pressed blue */
 #define COL_BLUE_BORDER  np_color(v->bpp, 0, 155, 255)      /* Active tab border */
-#define COL_BLUE_DARK    np_color(v->bpp, 0, 75, 145)       /* Dark accent */
+#define COL_BLUE_DARK    np_color(v->bpp, 25, 45, 75)       /* Dark accent */
 #define COL_GREEN_ON     np_color(v->bpp, 30, 184, 72)      /* #1eb848 Pioneer green */
 #define COL_GRAY_OFF     np_color(v->bpp, 48, 52, 60)       /* #30343c OFF gray */
 #define COL_TEXT_WHITE   np_color(v->bpp, 255, 255, 255)
-#define COL_TEXT_GRAY    np_color(v->bpp, 145, 150, 160)    /* Clean gray for labels */
-#define COL_TEXT_DIM     np_color(v->bpp, 85, 90, 102)      /* Dim text */
+#define COL_TEXT_GRAY    np_color(v->bpp, 145, 145, 145)    /* #919191 Clean browser label text */
+#define COL_TEXT_DIM     np_color(v->bpp, 95, 95, 95)       /* Dim text */
 #define COL_TEXT_GREEN   np_color(v->bpp, 45, 210, 85)
 #define COL_TEXT_CYAN    np_color(v->bpp, 0, 200, 255)      /* Vibrant cyan */
 #define COL_CLOSE_RED    np_color(v->bpp, 210, 40, 40)
@@ -213,34 +213,6 @@ static const unsigned char s_wifi_alpha[22][28] = {
     {   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,  35,  82,  87,  36,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0 },
 };
 
-/* High-resolution smooth 16x24 Bluetooth icon alpha mask (0..255) from native concept */
-static const unsigned char s_bt_alpha[24][16] = {
-    {   0,   0,   0,   0,   0,  20,  47,   0,   0,   2,   0,   0,   0,   0,   0,   0 },
-    {   0,   0,   0,   0,   0,  32, 155,  99,   0,   0,   4,   0,   0,   0,   0,   0 },
-    {   0,   0,   0,   0,   0,  29, 165, 193, 125,  18,   0,   2,   0,   0,   0,   0 },
-    {   0,   0,   0,   0,   0,  29, 161, 187, 191, 155,  38,   0,   0,   0,   0,   0 },
-    {   0,  63,  84,   0,   0,  31, 163, 185, 187, 193, 167,  73,   0,   0,   2,   0 },
-    {  48, 183, 179,  86,   0,  28, 163, 189, 159, 171, 197, 181,  93,   8,   0,   0 },
-    {  48, 159, 192, 183,  87,  28, 159, 199,  94,  52, 169, 187, 191, 124,  32,   0 },
-    {   0,  38, 158, 192, 179, 113, 163, 196, 101,   0,  65, 179, 183, 197, 143,  16 },
-    {   2,   0,  33, 145, 193, 181, 181, 197,  89,  10, 140, 183, 189, 175,  73,   4 },
-    {   0,   1,   0,  17, 135, 193, 185, 187, 147, 154, 195, 191, 169,  49,   0,   0 },
-    {   0,   0,   2,   0,  12, 126, 187, 185, 187, 189, 192, 159,  42,   0,   0,   0 },
-    {   0,   0,   0,   2,   0,  37, 169, 187, 183, 191, 143,  42,   0,   0,   0,   0 },
-    {   0,   0,   0,   0,   0,  27, 163, 187, 181, 195, 105,   0,   0,   0,   0,   0 },
-    {   0,   0,   0,   1,   0,  93, 183, 185, 185, 185, 181, 101,   0,   0,   0,   0 },
-    {   0,   0,   0,   0,  99, 185, 185, 183, 183, 189, 189, 187, 108,   0,   0,   0 },
-    {   0,   0,   8, 109, 189, 187, 183, 193, 107, 104, 193, 185, 189, 114,   8,   0 },
-    {   0,  14, 127, 189, 185, 135, 169, 195,  96,   0,  93, 183, 185, 191, 125,  12 },
-    {  18, 122, 191, 190, 118,  42, 159, 198,  94,   0,  86, 177, 185, 187, 113,  13 },
-    {  65, 197, 189, 120,   8,  30, 167, 193, 116,  93, 186, 192, 175,  79,   8,   0 },
-    {  12, 103, 109,   8,   0,  37, 167, 187, 177, 187, 193, 156,  52,   0,   0,   0 },
-    {   0,   3,   7,   0,   0,  36, 167, 185, 187, 193, 132,  32,   0,   0,   2,   0 },
-    {   0,   0,   0,   0,   0,  38, 167, 191, 185, 100,   6,   0,   0,   0,   0,   0 },
-    {   0,   0,   0,   0,   0,  40, 174, 171,  66,   0,   0,   0,   0,   0,   0,   0 },
-    {   0,   0,   0,   0,   0,  42, 130,  43,   0,   4,   0,   0,   0,   0,   0,   0 },
-};
-
 static void np_draw_icon_aa(const struct menu_view *v, int x, int y,
                             int w, int h, const unsigned char *alpha_table,
                             unsigned int color)
@@ -328,40 +300,39 @@ static void np_text_center(const struct menu_view *v, int x0, int y0, int x1, in
     np_text(v, pen_x, line_y, s, base, ink, x0, x1);
 }
 
-/* Helper to render native Pioneer Utility-style key-value table row */
+/* Helper to render native Pioneer Rekordbox Browser-style key-value table row */
 static void np_draw_table_row(const struct menu_view *v, int row_idx,
                               const char *key, const char *val,
                               unsigned int val_color)
 {
-    int ry0 = 196 + row_idx * 46;
+    int ry0 = 216 + row_idx * 44;
     int ry1 = ry0 + 44;
     if (ry1 > NET_WIN_Y1) return;
 
-    /* Background: alternate subtle dark rows */
+    /* Background: alternate rows (#292829 and #000000) matching browser */
     unsigned int bg = (row_idx % 2 == 0) ? COL_ROW_BG : COL_ROW_ALT;
     np_fill(v, NET_BODY_X0, ry0, NET_BODY_X1, ry1, bg);
 
-    /* 1px bottom divider line (Pioneer Utility style #212021) */
+    /* 1px bottom divider line (Browser divider #4a494a) */
     np_fill(v, NET_BODY_X0, ry1, NET_BODY_X1, ry1, COL_DIVIDER);
 
-    /* Left accent indicator */
-    np_fill(v, NET_BODY_X0, ry0, NET_BODY_X0 + 3, ry1, COL_BORDER);
+    /* Vertical column divider line at x=590 (Browser grid divider #4a494a) */
+    np_fill(v, 590, ry0, 590, ry1, COL_DIVIDER);
 
     int line_y = ry0 + ((ry1 - ry0) - MENU_FONT_LINE) / 2;
 
-    /* Left Key (Name): white text, clipped cleanly at 580 */
+    /* Left Column (Key): white text, clipped cleanly at 580 */
     np_text(v, NET_BODY_X0 + 24, line_y, key, bg, COL_TEXT_WHITE,
             NET_BODY_X0 + 24, 580);
 
-    /* Right Value: cyan / green / white text starting at 600 */
-    np_text(v, 600, line_y, val, bg, val_color, 600, NET_BODY_X1 - 20);
+    /* Right Column (Value): starting after divider at 605 */
+    np_text(v, 605, line_y, val, bg, val_color, 605, NET_BODY_X1 - 20);
 }
 
 /* --- Top Bar Button Paint (KONSEP MOD RBP VIEW UTAMA) --- */
 
 void net_strip_paint(const struct menu_view *v,
                      int wifi_active,
-                     int bt_active,
                      int pressed)
 {
     if (!v || !v->pix) return;
@@ -372,7 +343,7 @@ void net_strip_paint(const struct menu_view *v,
      * - STRICTLY NO blue background fill (neither when active nor when clicked)
      * - Transparent/untouched top bar background (icons blend via alpha)
      * - Thin vertical dividers (|) at x=939 and x=1066 matching native RBP styling
-     * - High-resolution anti-aliased WiFi (28x22) and Bluetooth (16x24) glyphs
+     * - High-resolution anti-aliased WiFi (28x22) glyph centered at x=988
      */
 
     /*
@@ -381,7 +352,7 @@ void net_strip_paint(const struct menu_view *v,
      * - STEMS: x 665..750, y 8..44
      * - RMX: x 760..835, y 8..44
      * - MODS: x 845..925, y 8..44
-     * - Wi-Fi & BT: x 939..1066, y 8..44
+     * - Wi-Fi: x 939..1066, y 8..44
      * Placed cleanly in the top bar to leave ZOOM, GRID, STATUS & BEAT FX 100% native!
      */
 
@@ -413,29 +384,23 @@ void net_strip_paint(const struct menu_view *v,
     np_text_center(v, NET_TOP_FXMOD_X0, NET_STRIP_Y0, NET_TOP_FXMOD_X1, NET_STRIP_Y1,
                    "MODS", COL_CARD_BG, fxmod_col);
 
-    /* 5. Wi-Fi & BT pill */
+    /* 5. Wi-Fi pill (Centered standalone Wi-Fi icon) */
     /* Left vertical divider line (|) at x=939 */
     np_fill(v, NET_STRIP_X0, NET_STRIP_Y0 + 4, NET_STRIP_X0, NET_STRIP_Y1 - 8, COL_BORDER_BRT);
 
     /* Right vertical divider line (|) at x=1066 */
     np_fill(v, NET_STRIP_X1, NET_STRIP_Y0 + 4, NET_STRIP_X1, NET_STRIP_Y1 - 8, COL_BORDER_BRT);
 
-    unsigned int wifi_col, bt_col;
+    unsigned int wifi_col;
     if (pressed == TARGET_STRIP) {
         wifi_col = COL_ACCENT_HOV;
-        bt_col   = COL_ACCENT_HOV;
     } else {
         wifi_col = wifi_active ? COL_TEXT_WHITE : np_color(v->bpp, 140, 145, 155);
-        bt_col   = bt_active   ? COL_TEXT_WHITE : np_color(v->bpp, 140, 145, 155);
     }
 
-    /* Draw smooth anti-aliased WiFi icon */
+    /* Draw smooth anti-aliased WiFi icon (centered at x=988, y=14) */
     np_draw_icon_aa(v, NET_ICON_WIFI_X, NET_ICON_WIFI_Y, 28, 22,
                     (const unsigned char *)s_wifi_alpha, wifi_col);
-
-    /* Draw smooth anti-aliased Bluetooth icon */
-    np_draw_icon_aa(v, NET_ICON_BT_X, NET_ICON_BT_Y, 16, 24,
-                    (const unsigned char *)s_bt_alpha, bt_col);
 }
 
 /* --- Overlay Page Paint --- */
@@ -476,12 +441,12 @@ void net_overlay_paint(const struct menu_view *v,
     np_text_center(v, NET_CLOSE_X0, NET_CLOSE_Y0, NET_CLOSE_X1, NET_CLOSE_Y1,
                    "CLOSE", close_fill, COL_TEXT_WHITE);
 
-    /* 3. Tab Bar (y: 96..134) - 5 sharp rectangular tabs across x: 40..1240 */
+    /* 3. Tab Bar (y: 96..134) - 4 sharp rectangular tabs across x: 40..1240 */
     const char *tab_names[NET_TABS_COUNT] = {
-        "WI-FI", "BLUETOOTH", "HOTSPOT / AP", "MOD MENU", "STATUS / IP"
+        "WI-FI", "HOTSPOT / AP", "MOD MENU", "STATUS / IP"
     };
-    int tab_x0[NET_TABS_COUNT] = { NET_TAB0_X0, NET_TAB1_X0, NET_TAB2_X0, NET_TAB3_X0, NET_TAB4_X0 };
-    int tab_x1[NET_TABS_COUNT] = { NET_TAB0_X1, NET_TAB1_X1, NET_TAB2_X1, NET_TAB3_X1, NET_TAB4_X1 };
+    int tab_x0[NET_TABS_COUNT] = { NET_TAB0_X0, NET_TAB1_X0, NET_TAB2_X0, NET_TAB3_X0 };
+    int tab_x1[NET_TABS_COUNT] = { NET_TAB0_X1, NET_TAB1_X1, NET_TAB2_X1, NET_TAB3_X1 };
 
     for (int i = 0; i < NET_TABS_COUNT; i++) {
         int is_act = (active_tab == i);
@@ -538,15 +503,20 @@ void net_overlay_paint(const struct menu_view *v,
         }
 
         /* Available Networks Table Header (y: 192..214) */
-        np_fill(v, NET_BODY_X0, NET_WIFI_HDR_Y0, NET_BODY_X1, NET_WIFI_HDR_Y1, COL_DARK_BG);
+        np_fill(v, NET_BODY_X0, NET_WIFI_HDR_Y0, NET_BODY_X1, NET_WIFI_HDR_Y1, COL_HDR_BG);
         np_fill(v, NET_BODY_X0, NET_WIFI_HDR_Y1, NET_BODY_X1, NET_WIFI_HDR_Y1, COL_DIVIDER);
 
+        /* Vertical column dividers in header */
+        np_fill(v, 590, NET_WIFI_HDR_Y0, 590, NET_WIFI_HDR_Y1, COL_DIVIDER);
+        np_fill(v, 790, NET_WIFI_HDR_Y0, 790, NET_WIFI_HDR_Y1, COL_DIVIDER);
+        np_fill(v, 1050, NET_WIFI_HDR_Y0, 1050, NET_WIFI_HDR_Y1, COL_DIVIDER);
+
         int line_th = NET_WIFI_HDR_Y0 + ((NET_WIFI_HDR_Y1 - NET_WIFI_HDR_Y0) - MENU_FONT_LINE) / 2;
-        np_text(v, NET_BODY_X0 + 20, line_th, "NETWORK / SSID", COL_DARK_BG, COL_TEXT_GRAY,
+        np_text(v, NET_BODY_X0 + 20, line_th, "NETWORK / SSID", COL_HDR_BG, COL_TEXT_GRAY,
                 NET_BODY_X0 + 20, 580);
-        np_text(v, 600, line_th, "SECURITY", COL_DARK_BG, COL_TEXT_GRAY, 600, 780);
-        np_text(v, 800, line_th, "SIGNAL", COL_DARK_BG, COL_TEXT_GRAY, 800, 950);
-        np_text(v, 1080, line_th, "ACTION", COL_DARK_BG, COL_TEXT_GRAY, 1080, 1220);
+        np_text(v, 605, line_th, "SECURITY", COL_HDR_BG, COL_TEXT_GRAY, 605, 780);
+        np_text(v, 805, line_th, "SIGNAL", COL_HDR_BG, COL_TEXT_GRAY, 805, 950);
+        np_text(v, 1065, line_th, "ACTION", COL_HDR_BG, COL_TEXT_GRAY, 1065, 1220);
 
         /* Network List Rows (y: 216..562) - 7 rows of height 46px, ending strictly above y=580 */
         int count = st->wifi_item_count;
@@ -560,43 +530,50 @@ void net_overlay_paint(const struct menu_view *v,
                 const struct net_wifi_item *it = &st->wifi_items[i];
                 int is_conn = it->in_use;
                 unsigned int row_bg = is_conn ? COL_ROW_ACTIVE : (i % 2 == 0 ? COL_ROW_BG : COL_ROW_ALT);
-                unsigned int row_bdr = is_conn ? COL_ACCENT_BLUE : COL_BORDER;
 
-                /* Sharp rectangle row (r=0) */
-                np_rect(v, NET_BODY_X0, ry0, NET_BODY_X1, ry1, row_bg, row_bdr);
+                /* Fill row background matching browser alternating rows */
+                np_fill(v, NET_BODY_X0, ry0, NET_BODY_X1, ry1, row_bg);
 
-                /* If connected: draw vibrant accent left indicator */
+                /* 1px bottom divider line */
+                np_fill(v, NET_BODY_X0, ry1, NET_BODY_X1, ry1, COL_DIVIDER);
+
+                /* Vertical column dividers */
+                np_fill(v, 590, ry0, 590, ry1, COL_DIVIDER);
+                np_fill(v, 790, ry0, 790, ry1, COL_DIVIDER);
+                np_fill(v, 1050, ry0, 1050, ry1, COL_DIVIDER);
+
+                /* If connected: draw vibrant Electric Blue accent left indicator */
                 if (is_conn) {
-                    np_fill(v, NET_BODY_X0, ry0, NET_BODY_X0 + 3, ry1, COL_ACCENT_BLUE);
+                    np_fill(v, NET_BODY_X0, ry0, NET_BODY_X0 + 4, ry1, COL_ACCENT_BLUE);
                 }
 
                 /* Wi-Fi Icon */
                 np_draw_icon(v, NET_BODY_X0 + 16, ry0 + 11, s_wifi_icon_24, 24,
-                             is_conn ? COL_TEXT_CYAN : COL_TEXT_WHITE);
+                             is_conn ? COL_TEXT_WHITE : COL_TEXT_GRAY);
 
                 /* SSID Text (Strict boundary at 580 to prevent overlap) */
                 int line_r = ry0 + ((ry1 - ry0) - MENU_FONT_LINE) / 2;
                 np_text(v, NET_BODY_X0 + 52, line_r, it->ssid, row_bg,
-                        is_conn ? COL_TEXT_CYAN : COL_TEXT_WHITE, NET_BODY_X0 + 52, 580);
+                        COL_TEXT_WHITE, NET_BODY_X0 + 52, 580);
 
                 /* Security (Strict boundary at 780) */
-                np_text(v, 600, line_r, it->security[0] ? it->security : "OPEN",
-                        row_bg, is_conn ? COL_TEXT_CYAN : COL_TEXT_GRAY, 600, 780);
+                np_text(v, 605, line_r, it->security[0] ? it->security : "OPEN",
+                        row_bg, is_conn ? COL_TEXT_WHITE : COL_TEXT_GRAY, 605, 780);
 
                 /* Signal Strength Indicator */
-                np_draw_signal_bars(v, 800, ry0 + 12, it->signal,
-                                    is_conn ? COL_TEXT_CYAN : COL_TEXT_WHITE, COL_TEXT_DIM);
+                np_draw_signal_bars(v, 805, ry0 + 12, it->signal,
+                                    COL_TEXT_WHITE, COL_TEXT_DIM);
 
                 char sig_str[16];
-                snprintf(sig_str, sizeof(sig_str), "%d", it->signal);
-                np_text(v, 835, line_r, sig_str, row_bg,
-                        is_conn ? COL_TEXT_CYAN : COL_TEXT_GRAY, 835, 950);
+                snprintf(sig_str, sizeof(sig_str), "%d%%", it->signal);
+                np_text(v, 840, line_r, sig_str, row_bg,
+                        is_conn ? COL_TEXT_WHITE : COL_TEXT_GRAY, 840, 950);
 
                 /* Connect Button - Sharp rectangle */
                 int conn_prs = (pressed_target == TARGET_ROW_CONNECT && pressed_val == i);
                 unsigned int cbtn_fill = is_conn ? COL_CARD_BG : (conn_prs ? COL_ACCENT_HOV : COL_ACCENT_BLUE);
-                unsigned int cbtn_bdr  = is_conn ? COL_ACCENT_BLUE : COL_BLUE_BORDER;
-                unsigned int cbtn_txt  = is_conn ? COL_TEXT_CYAN : COL_TEXT_WHITE;
+                unsigned int cbtn_bdr  = is_conn ? COL_DIVIDER : COL_BLUE_BORDER;
+                unsigned int cbtn_txt  = COL_TEXT_WHITE;
 
                 np_rect(v, NET_ROW_CONNECT_X0, ry0 + 6, NET_ROW_CONNECT_X1, ry1 - 6,
                         cbtn_fill, cbtn_bdr);
@@ -609,68 +586,19 @@ void net_overlay_paint(const struct menu_view *v,
                 np_rect(v, NET_BODY_X0, msg_y0, NET_BODY_X1, msg_y1, COL_CARD_BG, COL_BORDER);
                 if (!st->wifi_enabled) {
                     np_text_center(v, NET_BODY_X0, msg_y0 + 16, NET_BODY_X1, msg_y0 + 40,
-                                   "Wi-Fi is currently disabled.", COL_CARD_BG, COL_TEXT_WHITE);
+                                    "Wi-Fi is currently disabled.", COL_CARD_BG, COL_TEXT_WHITE);
                     np_text_center(v, NET_BODY_X0, msg_y0 + 44, NET_BODY_X1, msg_y0 + 68,
-                                   "Press [ON] above to turn on Wi-Fi and search for networks.",
-                                   COL_CARD_BG, COL_TEXT_GRAY);
+                                    "Press [ON] above to turn on Wi-Fi and search for networks.",
+                                    COL_CARD_BG, COL_TEXT_GRAY);
                 } else {
                     np_text_center(v, NET_BODY_X0, msg_y0 + 16, NET_BODY_X1, msg_y0 + 40,
-                                   "No wireless networks found nearby.", COL_CARD_BG, COL_TEXT_WHITE);
+                                    "No wireless networks found nearby.", COL_CARD_BG, COL_TEXT_WHITE);
                     np_text_center(v, NET_BODY_X0, msg_y0 + 44, NET_BODY_X1, msg_y0 + 68,
-                                   "Press [SCAN] above to refresh available access points.",
-                                   COL_CARD_BG, COL_TEXT_GRAY);
+                                    "Press [SCAN] above to refresh available access points.",
+                                    COL_CARD_BG, COL_TEXT_GRAY);
                 }
             }
         }
-
-    } else if (active_tab == NET_TAB_BT) {
-        /* --- BLUETOOTH TAB --- */
-        /* Control Card */
-        np_rect(v, NET_BODY_X0, NET_CTRL_Y0, NET_BODY_X1, NET_CTRL_Y1, COL_CARD_BG, COL_BORDER);
-
-        int line_c = NET_CTRL_Y0 + ((NET_CTRL_Y1 - NET_CTRL_Y0) - MENU_FONT_LINE) / 2;
-        np_text(v, NET_BODY_X0 + 20, line_c, "Bluetooth - hci0:", COL_CARD_BG, COL_TEXT_WHITE,
-                NET_BODY_X0 + 20, 225);
-
-        /* Toggle Button */
-        int tog_prs = (pressed_target == TARGET_TOGGLE);
-        unsigned int tog_fill = st->bt_enabled ? COL_GREEN_ON : COL_GRAY_OFF;
-        if (tog_prs) tog_fill = COL_ACCENT_HOV;
-        np_rect(v, NET_TOGGLE_X0, NET_TOGGLE_Y0, NET_TOGGLE_X1, NET_TOGGLE_Y1,
-                tog_fill, COL_BORDER_BRT);
-        np_text_center(v, NET_TOGGLE_X0, NET_TOGGLE_Y0, NET_TOGGLE_X1, NET_TOGGLE_Y1,
-                       st->bt_enabled ? "ON" : "OFF", tog_fill, COL_TEXT_WHITE);
-
-        /* Scan Button */
-        int act_prs = (pressed_target == TARGET_ACTION);
-        unsigned int act_fill = act_prs ? COL_ACCENT_HOV : COL_ROW_BG;
-        np_rect(v, NET_ACTION_X0, NET_ACTION_Y0, NET_ACTION_X1, NET_ACTION_Y1,
-                act_fill, COL_BORDER_BRT);
-        np_text_center(v, NET_ACTION_X0, NET_ACTION_Y0, NET_ACTION_X1, NET_ACTION_Y1,
-                       "SCAN", act_fill, COL_TEXT_WHITE);
-
-        /* Status info */
-        if (st->bt_enabled) {
-            np_text(v, 455, line_c, "Status: Discoverable as XDJ-RX3-UNX / Bluetooth 5.0",
-                    COL_CARD_BG, COL_TEXT_GREEN, 455, 1220);
-        } else {
-            np_text(v, 455, line_c, "Status: Bluetooth adapter disabled",
-                    COL_CARD_BG, COL_TEXT_DIM, 455, 1220);
-        }
-
-        /* Native Utility-Style Table Rows (y: 196..562) */
-        np_draw_table_row(v, 0, "BLUETOOTH ADAPTER",
-                          st->bt_enabled ? "Active: hci0 / Discoverable" : "Powered Off",
-                          st->bt_enabled ? COL_TEXT_GREEN : COL_TEXT_DIM);
-        np_draw_table_row(v, 1, "DEVICE BROADCAST NAME", "XDJ-RX3-UNX", COL_TEXT_CYAN);
-        np_draw_table_row(v, 2, "WIRELESS DJ MIDI MODE", "Enabled - Auto-link on pair", COL_TEXT_WHITE);
-        np_draw_table_row(v, 3, "BLUETOOTH AUDIO IN / A2DP", "Ready - Aux In Streaming", COL_TEXT_CYAN);
-        np_draw_table_row(v, 4, "PAIRING PIN CODE", "0000", COL_TEXT_WHITE);
-        np_draw_table_row(v, 5, "BLUETOOTH MAC ADDRESS", "00:1A:7D:DA:71:15", COL_TEXT_GRAY);
-        np_draw_table_row(v, 6, "DISCOVERY VISIBILITY",
-                          st->bt_enabled ? "Visible to all nearby smartphones and laptops" : "Hidden",
-                          COL_TEXT_GRAY);
-        np_draw_table_row(v, 7, "RF TRANSMISSION POWER", "4 dBm - Class 2 / 10m range", COL_TEXT_GRAY);
 
     } else if (active_tab == NET_TAB_HOTSPOT) {
         /* --- HOTSPOT / AP TAB --- */
@@ -698,7 +626,17 @@ void net_overlay_paint(const struct menu_view *v,
                     COL_CARD_BG, COL_TEXT_DIM, 380, 1220);
         }
 
-        /* Native Utility-Style Table Rows (y: 196..562) */
+        /* Table Header (y: 192..214) */
+        np_fill(v, NET_BODY_X0, NET_WIFI_HDR_Y0, NET_BODY_X1, NET_WIFI_HDR_Y1, COL_HDR_BG);
+        np_fill(v, NET_BODY_X0, NET_WIFI_HDR_Y1, NET_BODY_X1, NET_WIFI_HDR_Y1, COL_DIVIDER);
+        np_fill(v, 590, NET_WIFI_HDR_Y0, 590, NET_WIFI_HDR_Y1, COL_DIVIDER);
+
+        int line_th = NET_WIFI_HDR_Y0 + ((NET_WIFI_HDR_Y1 - NET_WIFI_HDR_Y0) - MENU_FONT_LINE) / 2;
+        np_text(v, NET_BODY_X0 + 24, line_th, "CONFIGURATION PARAMETER", COL_HDR_BG, COL_TEXT_GRAY,
+                NET_BODY_X0 + 24, 580);
+        np_text(v, 605, line_th, "SETTING / CURRENT VALUE", COL_HDR_BG, COL_TEXT_GRAY, 605, NET_BODY_X1 - 20);
+
+        /* Native Browser-Style Table Rows (y: 216..562) */
         np_draw_table_row(v, 0, "HOTSPOT ACCESS POINT",
                           st->ap_enabled ? "Broadcasting: hostapd active" : "Stopped",
                           st->ap_enabled ? COL_TEXT_GREEN : COL_TEXT_DIM);
@@ -722,6 +660,16 @@ void net_overlay_paint(const struct menu_view *v,
                 COL_CARD_BG, COL_TEXT_WHITE, NET_BODY_X0 + 20, 580);
         np_text(v, 600, line_c, "Requires Restart to apply",
                 COL_CARD_BG, COL_TEXT_GRAY, 600, NET_BODY_X1 - 20);
+
+        /* Table Header (y: 192..214) */
+        np_fill(v, NET_BODY_X0, NET_WIFI_HDR_Y0, NET_BODY_X1, NET_WIFI_HDR_Y1, COL_HDR_BG);
+        np_fill(v, NET_BODY_X0, NET_WIFI_HDR_Y1, NET_BODY_X1, NET_WIFI_HDR_Y1, COL_DIVIDER);
+        np_fill(v, 590, NET_WIFI_HDR_Y0, 590, NET_WIFI_HDR_Y1, COL_DIVIDER);
+
+        int line_th = NET_WIFI_HDR_Y0 + ((NET_WIFI_HDR_Y1 - NET_WIFI_HDR_Y0) - MENU_FONT_LINE) / 2;
+        np_text(v, NET_BODY_X0 + 24, line_th, "MOD EXTENSION / MODULE", COL_HDR_BG, COL_TEXT_GRAY,
+                NET_BODY_X0 + 24, 580);
+        np_text(v, 605, line_th, "LOAD STATUS / RUNTIME", COL_HDR_BG, COL_TEXT_GRAY, 605, NET_BODY_X1 - 20);
 
         /* Static mod list display — editable via mods.conf on target */
         np_draw_table_row(v, 0, "core",                "Enabled - librx3_core.so",       COL_TEXT_GREEN);
@@ -762,7 +710,17 @@ void net_overlay_paint(const struct menu_view *v,
         np_text(v, 440, line_c, "Status: All network interfaces operational",
                 COL_CARD_BG, COL_TEXT_GREEN, 440, 1220);
 
-        /* Native Utility-Style Table Rows (y: 196..562) */
+        /* Table Header (y: 192..214) */
+        np_fill(v, NET_BODY_X0, NET_WIFI_HDR_Y0, NET_BODY_X1, NET_WIFI_HDR_Y1, COL_HDR_BG);
+        np_fill(v, NET_BODY_X0, NET_WIFI_HDR_Y1, NET_BODY_X1, NET_WIFI_HDR_Y1, COL_DIVIDER);
+        np_fill(v, 590, NET_WIFI_HDR_Y0, 590, NET_WIFI_HDR_Y1, COL_DIVIDER);
+
+        int line_th = NET_WIFI_HDR_Y0 + ((NET_WIFI_HDR_Y1 - NET_WIFI_HDR_Y0) - MENU_FONT_LINE) / 2;
+        np_text(v, NET_BODY_X0 + 24, line_th, "SYSTEM & NETWORK INTERFACE", COL_HDR_BG, COL_TEXT_GRAY,
+                NET_BODY_X0 + 24, 580);
+        np_text(v, 605, line_th, "ASSIGNED ADDRESS / STATUS", COL_HDR_BG, COL_TEXT_GRAY, 605, NET_BODY_X1 - 20);
+
+        /* Native Browser-Style Table Rows (y: 216..562) */
         np_draw_table_row(v, 0, "SYSTEM HOSTNAME",
                           st->hostname[0] ? st->hostname : "unx.dj", COL_TEXT_WHITE);
 

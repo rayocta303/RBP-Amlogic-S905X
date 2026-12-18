@@ -200,82 +200,6 @@ static int last_bfx_ch_led = -1;
 static int flx6_shift_held[2] = { 0, 0 };
 static unsigned long long flx6_last_slip_ms[2] = { 0, 0 };
 
-struct flx6_knob_state {
-     uint16_t trim[4];
-     uint16_t eqh[4];
-     uint16_t eqm[4];
-     uint16_t eql[4];
-     uint16_t fader[4];
-     uint16_t cfx[4];
-     uint16_t xfader;
-     uint16_t hpmix;
-     uint16_t hplevel;
-     uint16_t masterlvl;
-};
-
-static struct flx6_knob_state flx6_knobs = {
-     .trim = { 512, 512, 512, 512 },
-     .eqh = { 512, 512, 512, 512 },
-     .eqm = { 512, 512, 512, 512 },
-     .eql = { 512, 512, 512, 512 },
-     .fader = { 1023, 1023, 1023, 1023 },
-     .cfx = { 512, 512, 512, 512 },
-     .xfader = 512,
-     .hpmix = 512,
-     .hplevel = 1023,
-     .masterlvl = 1023
-};
-static int flx6_knobs_dirty = 0;
-static unsigned long long flx6_knobs_last_save = 0;
-
-static void flx6_load_knobs_state(void)
-{
-     const char *path = "/run/rblive4/flx6_knobs.state";
-     FILE *f = fopen(path, "rb");
-     if (!f) {
-          path = "/opt/rblive4/flx6_knobs.state";
-          f = fopen(path, "rb");
-     }
-     if (f) {
-          if (fread(&flx6_knobs, sizeof(flx6_knobs), 1, f) == 1) {
-               klog("knobshim2: FLX6 loaded persistent knob state from %s\n", path);
-          }
-          fclose(f);
-     }
-}
-
-static void flx6_save_knobs_state(void)
-{
-     const char *path = "/run/rblive4/flx6_knobs.state";
-     FILE *f = fopen(path, "wb");
-     if (f) {
-          fwrite(&flx6_knobs, sizeof(flx6_knobs), 1, f);
-          fclose(f);
-     }
-}
-
-struct jog_ctrl {
-     int rch;
-     int sch;
-     unsigned int vpos;
-     float speed;
-     unsigned long long last_ms;
-     int moving;
-     int started;
-};
-
-static struct jog_ctrl jog_state[2];
-
-struct flx6_pitch_ctrl {
-     int have_hi;
-     int pos;
-};
-
-static struct flx6_pitch_ctrl flx6_pitch_state[2] = {
-     { 0, 0x2000 },
-     { 0, 0x2000 },
-};
-
 /* Sound Color FX slots (assigned to SHIFT + HEADPHONE CUE 1-4) */
 static int flx6_cfx_slots[4] = {
      K_FILTER,   /* Slot 1: Filter */
@@ -308,6 +232,131 @@ static int bfx_led_blink = 0;
 static unsigned long long bfx_led_last_ms = 0;
 static int bfx_led_last_sent[6] = { -1, -1, -1, -1, -1, -1 };
 static int last_seen_rbp_fx_pos = -1;
+
+struct flx6_knob_state {
+     uint16_t trim[4];
+     uint16_t eqh[4];
+     uint16_t eqm[4];
+     uint16_t eql[4];
+     uint16_t fader[4];
+     uint16_t cfx[4];
+     uint16_t xfader;
+     uint16_t hpmix;
+     uint16_t hplevel;
+     uint16_t masterlvl;
+     uint8_t  bfx_depth[6];
+     uint8_t  active_slot;
+     uint8_t  active_cfx_slot;
+     uint8_t  magic;
+};
+
+static struct flx6_knob_state flx6_knobs = {
+     .trim = { 512, 512, 512, 512 },
+     .eqh = { 512, 512, 512, 512 },
+     .eqm = { 512, 512, 512, 512 },
+     .eql = { 512, 512, 512, 512 },
+     .fader = { 1023, 1023, 1023, 1023 },
+     .cfx = { 512, 512, 512, 512 },
+     .xfader = 512,
+     .hpmix = 512,
+     .hplevel = 1023,
+     .masterlvl = 1023,
+     .bfx_depth = { 64, 64, 64, 64, 64, 64 },
+     .active_slot = 0,
+     .active_cfx_slot = 0,
+     .magic = 0xA5
+};
+static int flx6_knobs_dirty = 0;
+static unsigned long long flx6_knobs_last_save = 0;
+
+static void flx6_load_knobs_state(void)
+{
+     int loaded = 0;
+     const char *path = "/run/rblive4/flx6_knobs.state";
+     FILE *f = fopen(path, "rb");
+     if (f) {
+          if (fread(&flx6_knobs, sizeof(flx6_knobs), 1, f) == 1 && flx6_knobs.magic == 0xA5) {
+               klog("knobshim2: FLX6 loaded persistent knob state from %s\n", path);
+               loaded = 1;
+          }
+          fclose(f);
+     }
+     if (!loaded) {
+          path = "/root/pdj/flx6_knobs.state";
+          f = fopen(path, "rb");
+          if (!f) {
+               path = "/opt/rblive4/flx6_knobs.state";
+               f = fopen(path, "rb");
+          }
+          if (f) {
+               if (fread(&flx6_knobs, sizeof(flx6_knobs), 1, f) == 1 && flx6_knobs.magic == 0xA5) {
+                    klog("knobshim2: FLX6 loaded persistent knob state from %s\n", path);
+                    loaded = 1;
+               }
+               fclose(f);
+          }
+     }
+     if (loaded && flx6_knobs.magic == 0xA5) {
+          for (int s = 0; s < 6; s++) {
+               if (flx6_knobs.bfx_depth[s] <= 127)
+                    flx6_slots[s].depth = flx6_knobs.bfx_depth[s];
+          }
+          if (flx6_knobs.active_slot < 6)
+               flx6_active_slot = flx6_knobs.active_slot;
+          if (flx6_knobs.active_cfx_slot < 4)
+               flx6_active_cfx_slot = flx6_knobs.active_cfx_slot;
+     }
+}
+
+static void flx6_save_knobs_state(void)
+{
+     for (int s = 0; s < 6; s++) flx6_knobs.bfx_depth[s] = flx6_slots[s].depth;
+     flx6_knobs.active_slot = flx6_active_slot;
+     flx6_knobs.active_cfx_slot = flx6_active_cfx_slot;
+     flx6_knobs.magic = 0xA5;
+
+     FILE *f = fopen("/run/rblive4/flx6_knobs.state", "wb");
+     if (f) {
+          fwrite(&flx6_knobs, sizeof(flx6_knobs), 1, f);
+          fclose(f);
+     }
+     /* Also persist to non-volatile disk storage so it survives reboot/power cycle */
+     f = fopen("/root/pdj/flx6_knobs.state", "wb");
+     if (f) {
+          fwrite(&flx6_knobs, sizeof(flx6_knobs), 1, f);
+          fclose(f);
+     }
+}
+
+static void __attribute__((destructor)) flx6_fini(void)
+{
+     if (flx6_knobs_dirty) {
+          flx6_save_knobs_state();
+          flx6_knobs_dirty = 0;
+     }
+}
+
+struct jog_ctrl {
+     int rch;
+     int sch;
+     unsigned int vpos;
+     float speed;
+     unsigned long long last_ms;
+     int moving;
+     int started;
+};
+
+static struct jog_ctrl jog_state[2];
+
+struct flx6_pitch_ctrl {
+     int have_hi;
+     int pos;
+};
+
+static struct flx6_pitch_ctrl flx6_pitch_state[2] = {
+     { 0, 0x2000 },
+     { 0, 0x2000 },
+};
 
 static const char *flx6_cfx_name(int key)
 {
@@ -345,6 +394,8 @@ static void flx6_select_cfx_slot(int slot)
      send_rx_key(key, OP_PRESS, 2, 0);
      send_rx_key(key, OP_RELEASE, 2, 0);
      flx6_active_cfx_slot = slot;
+     flx6_knobs.active_cfx_slot = slot;
+     flx6_knobs_dirty = 1;
 
      klog("knobshim2: FLX6 SHIFT+CUE%d -> Color FX Slot %d: %s (0x%04x)\n",
           slot + 1, slot + 1, flx6_cfx_name(key), key);
@@ -416,7 +467,7 @@ static void flx6_load_fx_config(void)
 static void flx6_check_fx_config(void)
 {
      unsigned long long now = shim_now_ms();
-     if (now - flx6_cfg_last_check < 500) return;
+     if (now - flx6_cfg_last_check < 2000) return;
      flx6_cfg_last_check = now;
 
      flx6_load_fx_config();
@@ -974,23 +1025,17 @@ int flx6_get_strip_channel(int m)
      return -1;
 }
 
-static void flx6_update_bfx_channel_led(void)
+static void flx6_send_channel_led(int ch)
 {
-     int cur_ch = rbp_beatfx_channel();
-     if (cur_ch < 0) return;
-
      int want_note = -1;
-     if (cur_ch == 0) {
+     if (ch == 0) {
           want_note = (flx6_deck_layer[0] == CH_DECK1) ? 28 : 30; /* CH1 or CH3 */
-     } else if (cur_ch == 1) {
+     } else if (ch == 1) {
           want_note = (flx6_deck_layer[1] == CH_DECK2) ? 29 : 31; /* CH2 or CH4 */
-     } else if (cur_ch == BFX_CH_MASTER) {
+     } else if (ch == BFX_CH_MASTER) {
           want_note = 20; /* MASTER */
      }
-
-     if (flx6_slots[flx6_active_slot].channel != cur_ch) {
-          flx6_slots[flx6_active_slot].channel = cur_ch;
-     }
+     if (want_note < 0) return;
 
      if (want_note != last_bfx_ch_led) {
           last_bfx_ch_led = want_note;
@@ -1002,8 +1047,16 @@ static void flx6_update_bfx_channel_led(void)
                midi_note(CH_FX2, n, vel);
           }
           if (verbose)
-               klog("knobshim2: FLX6 Beat FX CH LED updated -> rbp_ch=%d note=%d\n",
-                    cur_ch, want_note);
+               klog("knobshim2: FLX6 Beat FX CH LED updated -> ch=%d note=%d\n",
+                    ch, want_note);
+     }
+}
+
+static void flx6_update_bfx_channel_led(void)
+{
+     int cur_ch = rbp_beatfx_channel();
+     if (cur_ch >= 0) {
+          flx6_send_channel_led(cur_ch);
      }
 }
 
@@ -1079,10 +1132,8 @@ static void flx6_startup(void)
      *(volatile uint32_t *)ADDR_MIXER_ROUTE_PLAYER1 = MIXER_ROUTE_INPUT1;
      klog("knobshim2: routed Mixer Ch1 -> Deck1, Ch2 -> Deck2\n");
 
-     send_rx_key(K_FILTER, OP_PRESS, 1, 0);
-     send_rx_key(K_FILTER, OP_RELEASE, 1, 0);
-     send_rx_key(K_FILTER, OP_PRESS, 2, 0);
-     send_rx_key(K_FILTER, OP_RELEASE, 2, 0);
+     flx6_deck_layer[0] = CH_DECK1;
+     flx6_deck_layer[1] = CH_DECK2;
 
      flx6_load_fx_config();
      flx6_load_knobs_state();
@@ -1105,10 +1156,22 @@ static void flx6_startup(void)
      send_rx_key_f(K_XFADER, OP_VALUE, CH_GLOBAL, flx6_knobs.xfader, (float)flx6_knobs.xfader / 1023.0f);
      send_rx_key_f(K_HPMIX, OP_VALUE, CH_GLOBAL, flx6_knobs.hpmix, (float)flx6_knobs.hpmix / 1023.0f);
      send_rx_key_f(K_HPLEVEL, OP_VALUE, CH_GLOBAL, flx6_knobs.hplevel, (float)flx6_knobs.hplevel / 1023.0f);
-     klog("knobshim2: FLX6 startup: seeded all Trim, EQs, Faders, CFX, Master, HP into RBP\n");
 
-     flx6_deck_layer[0] = CH_DECK1;
-     flx6_deck_layer[1] = CH_DECK2;
+     /* Seed active Sound Color FX */
+     flx6_select_cfx_slot(flx6_active_cfx_slot);
+
+     /* Seed active Beat FX parameters into RBP (Type, Channel, Depth) */
+     int asel = flx6_active_slot;
+     if (asel < 0 || asel >= 6) asel = 0;
+     send_rx_key(K_BFXTYPE, OP_VALUE, CH_GLOBAL, flx6_slots[asel].fx_type);
+     send_rx_key(K_BFXCH, OP_VALUE, CH_GLOBAL, flx6_slots[asel].channel);
+     send_rx_key_f(K_DEPTH, OP_VALUE, CH_GLOBAL,
+                   flx6_slots[asel].depth * 8,
+                   (float)flx6_slots[asel].depth / 127.0f);
+
+     klog("knobshim2: FLX6 startup: seeded all Trim, EQs, Faders, CFX, Master, HP, and Beat FX (slot %d, type %d, ch %d, depth %d) into RBP\n",
+          asel + 1, flx6_slots[asel].fx_type, flx6_slots[asel].channel, flx6_slots[asel].depth);
+
      midi_note(CH_DECK1, N_DECK_STATE, 0x7F);
      midi_note(CH_DECK3, N_DECK_STATE, 0x00);
      midi_note(CH_DECK2, N_DECK_STATE, 0x7F);
@@ -1120,7 +1183,7 @@ static void flx6_startup(void)
      flx6_update_beat_fraction_led();
 
      last_bfx_ch_led = -1;
-     flx6_update_bfx_channel_led();
+     flx6_send_channel_led(flx6_slots[asel].channel);
 
      for (int s = 0; s < 6; s++) {
           flx6_slots[s].on = 0;
@@ -1161,8 +1224,8 @@ static void flx6_event(const struct snd_seq_event *ev)
                return;
           }
 
-          /* Deck 3 & 4 button toggle */
-          if (note == N_DECK_TOGGLE) {
+          /* Deck 3 & 4 button toggle (strictly on Deck channels 0..3 only, not FX channels 4..5) */
+          if ((ch >= CH_DECK1 && ch <= CH_DECK4) && note == N_DECK_TOGGLE) {
                int side = (ch == CH_DECK1 || ch == CH_DECK3) ? 0 : 1;
                unsigned long long now = shim_now_ms();
 
@@ -1262,6 +1325,7 @@ static void flx6_event(const struct snd_seq_event *ev)
                     }
                     flx6_slots[flx6_active_slot].channel = target_ch;
                     send_rx_key(K_BFXCH, OP_VALUE, CH_GLOBAL, target_ch);
+                    flx6_send_channel_led(target_ch);
                     klog("knobshim2: FLX6 FX CH SELECT note%d -> ch %d (slot %d)\n",
                          note, target_ch, flx6_active_slot + 1);
                     return;
@@ -1292,13 +1356,17 @@ static void flx6_event(const struct snd_seq_event *ev)
                          for (int s = 0; s < 6; s++) flx6_slots[s].on = 0;
 
                          flx6_active_slot = sel;
+                         flx6_knobs.active_slot = sel;
+                         flx6_knobs_dirty = 1;
+
                          send_rx_key(K_BFXTYPE, OP_VALUE, CH_GLOBAL, flx6_slots[sel].fx_type);
                          send_rx_key(K_BFXCH, OP_VALUE, CH_GLOBAL, flx6_slots[sel].channel);
                          send_rx_key_f(K_DEPTH, OP_VALUE, CH_GLOBAL,
                                        flx6_slots[sel].depth * 8,
                                        (float)flx6_slots[sel].depth / 127.0f);
-                         klog("knobshim2: FLX6 BFX SELECT -> Slot %d (Auto-disabled FX, type %d, ch %d)\n",
-                              sel + 1, flx6_slots[sel].fx_type, flx6_slots[sel].channel);
+                         flx6_send_channel_led(flx6_slots[sel].channel);
+                         klog("knobshim2: FLX6 BFX SELECT -> Slot %d (Auto-disabled FX, type %d, ch %d, depth %d)\n",
+                              sel + 1, flx6_slots[sel].fx_type, flx6_slots[sel].channel, flx6_slots[sel].depth);
                     }
                }
                return;
@@ -1310,30 +1378,37 @@ static void flx6_event(const struct snd_seq_event *ev)
                     int slot = (ch == CH_FX1) ? (note - 71) : (3 + (note - 71));
                     if (slot >= 0 && slot < 6) {
                          flx6_active_slot = slot;
+                         flx6_knobs.active_slot = slot;
+                         flx6_knobs_dirty = 1;
+
                          int want_on = !flx6_slots[slot].on;
                          /* Ensure only the active slot is turned on (mutually exclusive) */
                          for (int s = 0; s < 6; s++) flx6_slots[s].on = 0;
                          flx6_slots[slot].on = want_on;
 
-                         int any_on = want_on;
                          int cur_rbp_on = rbp_beatfx_on();
-                         if (any_on && cur_rbp_on <= 0) {
-                              /* Turn rbp Beat FX ON */
+                         if (want_on) {
+                              /* Apply effect parameters and enable FX */
                               send_rx_key(K_BFXTYPE, OP_VALUE, CH_GLOBAL, flx6_slots[slot].fx_type);
                               send_rx_key(K_BFXCH, OP_VALUE, CH_GLOBAL, flx6_slots[slot].channel);
                               send_rx_key_f(K_DEPTH, OP_VALUE, CH_GLOBAL,
                                             flx6_slots[slot].depth * 8,
                                             (float)flx6_slots[slot].depth / 127.0f);
-                              send_rx_key(K_BFX, OP_PRESS, CH_GLOBAL, 0);
-                              send_rx_key(K_BFX, OP_RELEASE, CH_GLOBAL, 0);
-                         } else if (!any_on && cur_rbp_on > 0) {
+                              flx6_send_channel_led(flx6_slots[slot].channel);
+                              if (cur_rbp_on <= 0) {
+                                   send_rx_key(K_BFX, OP_PRESS, CH_GLOBAL, 0);
+                                   send_rx_key(K_BFX, OP_RELEASE, CH_GLOBAL, 0);
+                              }
+                         } else {
                               /* Turn rbp Beat FX OFF */
-                              send_rx_key(K_BFX, OP_PRESS, CH_GLOBAL, 0);
-                              send_rx_key(K_BFX, OP_RELEASE, CH_GLOBAL, 0);
+                              if (cur_rbp_on > 0) {
+                                   send_rx_key(K_BFX, OP_PRESS, CH_GLOBAL, 0);
+                                   send_rx_key(K_BFX, OP_RELEASE, CH_GLOBAL, 0);
+                              }
                          }
-                         klog("knobshim2: FLX6 BFX Button Slot %d (FX%d-%d) -> %s\n",
+                         klog("knobshim2: FLX6 BFX Button Slot %d (FX%d-%d, ch %d) -> %s\n",
                               slot + 1, (slot < 3) ? 1 : 2, (slot % 3) + 1,
-                              flx6_slots[slot].on ? "ON" : "OFF");
+                              flx6_slots[slot].channel, flx6_slots[slot].on ? "ON" : "OFF");
                     }
                }
                return;
@@ -1505,6 +1580,8 @@ static void flx6_event(const struct snd_seq_event *ev)
                int d_slot = (ch == CH_FX1) ? ((cc == 2) ? 0 : (cc == 4 ? 1 : 2))
                                            : ((cc == 2) ? 3 : (cc == 4 ? 4 : 5));
                flx6_slots[d_slot].depth = val;
+               flx6_knobs.bfx_depth[d_slot] = val;
+               flx6_knobs_dirty = 1;
                if (d_slot == flx6_active_slot) {
                     send_rx_key_f(K_DEPTH, OP_VALUE, CH_GLOBAL, val * 8, (float)val / 127.0f);
                }

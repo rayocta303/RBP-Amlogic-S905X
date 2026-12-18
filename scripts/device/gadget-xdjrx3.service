@@ -1,0 +1,14 @@
+[Unit]
+Description=Pioneer DJ XDJ-RX3 USB Gadget (OTG Peripheral Mode)
+After=network.target local-fs.target
+Before=rblive4.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/opt/rblive4/scripts/gadget-xdjrx3.sh start
+ExecStop=/opt/rblive4/scripts/gadget-xdjrx3.sh stop
+
+[Install]
+WantedBy=multi-user.target
+

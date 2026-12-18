@@ -28,11 +28,14 @@ EDB_LOG="$LOG_DIR/edb_streamd.log"
 
 # Prepare /run/rblive4 runtime directory and restore persistent settings
 mkdir -p /run/rblive4 2>/dev/null
-for cf in jog_speed xfader_curve xfader_enable flx6_fx.conf vnc.mode vnc.input vnc.live vnc.fps; do
+for cf in jog_speed xfader_curve xfader_enable flx6_fx.conf flx6_knobs.state vnc.mode vnc.input vnc.live vnc.fps; do
     if [ -f "$RB_DEPLOY_ROOT/$cf" ] && [ ! -f "/run/rblive4/$cf" ]; then
         cp -f "$RB_DEPLOY_ROOT/$cf" "/run/rblive4/$cf" 2>/dev/null || true
     fi
 done
+if [ -f "$RB_CHROOT/root/pdj/flx6_knobs.state" ] && [ ! -f "/run/rblive4/flx6_knobs.state" ]; then
+    cp -f "$RB_CHROOT/root/pdj/flx6_knobs.state" "/run/rblive4/flx6_knobs.state" 2>/dev/null || true
+fi
 
 # Waveform 60 FPS Auto ON at Boot
 echo 60 > /run/rblive4/vnc.fps
@@ -498,6 +501,14 @@ if [ "${RB_NETALIAS:-0}" = 1 ]; then
         rb_bootmsg "Pro DJ Link: auto-connecting..."
         printf %s connect > /tmp/udev_usb1
         touch /tmp/rb_link.req 2>/dev/null || true
+        # Auto-boost JuceALSA audio thread priority to nice -20 (prevents dropouts/noise)
+        for tid in $(ls /proc/$RBP/task 2>/dev/null); do
+            comm=$(cat /proc/$RBP/task/$tid/comm 2>/dev/null)
+            if [ "$comm" = "JuceALSA" ]; then
+                renice -n -20 -p "$tid" 2>/dev/null || true
+                echo "start-rb: JuceALSA audio thread (TID $tid) boosted to nice -20"
+            fi
+        done
         sleep 1
         # Send initial broadcast wake-up probe for Rekordbox / LAN peers
         python3 -c "import socket; s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); s.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1); pkt = bytearray(b'Qspt1WmJOL\x00\x00\x00PRO_LINK_START\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00'); s.sendto(pkt, ('255.255.255.255', 50000)); s.close()" 2>/dev/null || true
@@ -539,6 +550,10 @@ fi
 # This also makes docs/11's existing claim ("Ctrl-C the launcher") true, which it
 # has not been: a Ctrl-C killed the shell and orphaned rbp the same way.
 cleanup() {
+    if [ -f /run/rblive4/flx6_knobs.state ]; then
+        cp -f /run/rblive4/flx6_knobs.state "$RB_DEPLOY_ROOT/flx6_knobs.state" 2>/dev/null || true
+        cp -f /run/rblive4/flx6_knobs.state "$RB_CHROOT/root/pdj/flx6_knobs.state" 2>/dev/null || true
+    fi
     [ -x "$HERE/usb-test-mount.sh" ] && sh "$HERE/usb-test-mount.sh" stop 2>/dev/null
     sh "$HERE/usb-watch.sh" stop 2>/dev/null
     # Same trap, same reason as the USB watcher above, and it is what makes

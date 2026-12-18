@@ -240,18 +240,14 @@ static void check_debug_key_cmd(void)
             net_open();
             s_dirty = 1;
         } else if (strcmp(cmd, "tab1") == 0) {
-            net_set_tab(NET_TAB_BT);
-            net_open();
-            s_dirty = 1;
-        } else if (strcmp(cmd, "tab2") == 0) {
             net_set_tab(NET_TAB_HOTSPOT);
             net_open();
             s_dirty = 1;
-        } else if (strcmp(cmd, "tab3") == 0) {
+        } else if (strcmp(cmd, "tab2") == 0) {
             net_set_tab(NET_TAB_MODS);
             net_open();
             s_dirty = 1;
-        } else if (strcmp(cmd, "tab4") == 0) {
+        } else if (strcmp(cmd, "tab3") == 0) {
             net_set_tab(NET_TAB_STATUS);
             net_open();
             s_dirty = 1;
@@ -301,9 +297,8 @@ void net_ui_paint_strip(void *fb, int w, int h, int pitch_px, int bpp)
 
     int pressed_tgt = net_get_pressed();
     int wifi_active = (s_st.wifi_enabled && s_st.wifi_connected);
-    int bt_active = s_st.bt_enabled;
 
-    net_strip_paint(&v, wifi_active, bt_active, pressed_tgt);
+    net_strip_paint(&v, wifi_active, pressed_tgt);
 }
 
 void net_ui_present(void *real_fb, int w, int h, int pitch_px, int bpp)
@@ -421,8 +416,8 @@ int net_ui_touch(int down, int x, int y)
         pointsrc_log("net_ui: top button FX MOD tapped -> open MOD MENU");
         s_st.wifi_enabled = s_st.wifi_enabled; /* refresh */
         net_open();
-        net_ui_touch(1, NET_TAB3_X0 + 10, NET_TAB_Y0 + 10);
-        net_ui_touch(0, NET_TAB3_X0 + 10, NET_TAB_Y0 + 10);
+        net_ui_touch(1, NET_TAB2_X0 + 10, NET_TAB_Y0 + 10);
+        net_ui_touch(0, NET_TAB2_X0 + 10, NET_TAB_Y0 + 10);
         s_dirty = 1;
     } else if (act == NET_ACT_WIFI_TOGGLE) {
         s_st.wifi_enabled = !s_st.wifi_enabled;
@@ -440,15 +435,6 @@ int net_ui_touch(int down, int x, int y)
             pointsrc_log("net_ui: connect to wifi %s", s_st.wifi_items[val].ssid);
             net_send_cmd(cmd);
         }
-    } else if (act == NET_ACT_BT_TOGGLE) {
-        s_st.bt_enabled = !s_st.bt_enabled;
-        s_dirty = 1;
-        pointsrc_log("net_ui: toggle bluetooth -> %d", s_st.bt_enabled);
-        net_send_cmd("bt_toggle\n");
-    } else if (act == NET_ACT_BT_SCAN) {
-        s_dirty = 1;
-        pointsrc_log("net_ui: bluetooth scan requested");
-        net_send_cmd("bt_scan\n");
     } else if (act == NET_ACT_HOTSPOT_TOGGLE) {
         s_st.ap_enabled = !s_st.ap_enabled;
         s_dirty = 1;

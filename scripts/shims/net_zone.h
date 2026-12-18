@@ -5,13 +5,13 @@
  * pattern of fx_zone.h and util_zone.h.
  *
  * Surfaces:
- * 1. Top Bar Pill Box (x: 742..828, y: 7..43) containing Wi-Fi & Bluetooth icons.
- *    Touch hit target: x: 735..835, y: 0..50. Tapping toggles the overlay.
- * 2. Network Settings Overlay (x: 0..1279, y: 50..709).
- *    Bottom decks (y: 710..800) remain 100% visible and responsive to DJ touch.
- *    - Header (y: 50..96) with Title & Close button [X] (x: 1205..1265, y: 56..92).
- *    - Tab Bar (y: 100..142) with 4 tabs: WI-FI, BLUETOOTH, HOTSPOT, STATUS/IP.
- *    - Content Body (x: 40..1240, y: 148..700).
+ * 1. Top Bar Pill Box (x: 939..1066, y: 8..44) containing Wi-Fi icon.
+ *    Touch hit target: x: 930..1075, y: 0..48. Tapping toggles the overlay.
+ * 2. Network Settings Overlay (x: 0..1279, y: 50..579).
+ *    Bottom decks (y: 580..800) remain 100% visible and responsive to DJ touch.
+ *    - Header (y: 50..92) with Title & Close button [CLOSE] (x: 1140..1240, y: 54..88).
+ *    - Tab Bar (y: 96..134) with 4 tabs: WI-FI, HOTSPOT / AP, MOD MENU, STATUS / IP.
+ *    - Content Body (x: 40..1240, y: 140..576).
  */
 
 #ifndef RBPI4B_NET_ZONE_H
@@ -40,11 +40,9 @@
 #define NET_HIT_STRIP_Y0     0
 #define NET_HIT_STRIP_Y1    48
 
-/* Wi-Fi & BT Icon Locations inside Strip */
-#define NET_ICON_WIFI_X    966
+/* Wi-Fi Icon Location inside Strip (Centered in x: 939..1066) */
+#define NET_ICON_WIFI_X    988
 #define NET_ICON_WIFI_Y     14
-#define NET_ICON_BT_X     1022
-#define NET_ICON_BT_Y       13
 
 /* --- Main Overlay Window Geometry --- */
 #define NET_WIN_X0           0
@@ -60,21 +58,19 @@
 #define NET_CLOSE_Y0        54
 #define NET_CLOSE_Y1        88
 
-/* Tab Bar (5 evenly distributed tabs across x: 40..1240) */
-#define NET_TABS_COUNT       5
+/* Tab Bar (4 evenly distributed tabs across x: 40..1240) */
+#define NET_TABS_COUNT       4
 #define NET_TAB_Y0          96
 #define NET_TAB_Y1         134
 
 #define NET_TAB0_X0         40    /* WI-FI */
-#define NET_TAB0_X1        270
-#define NET_TAB1_X0        282    /* BLUETOOTH */
-#define NET_TAB1_X1        512
-#define NET_TAB2_X0        524    /* HOTSPOT */
-#define NET_TAB2_X1        754
-#define NET_TAB3_X0        766    /* MOD MENU */
-#define NET_TAB3_X1        996
-#define NET_TAB4_X0       1008    /* STATUS / IP */
-#define NET_TAB4_X1       1240
+#define NET_TAB0_X1        331
+#define NET_TAB1_X0        343    /* HOTSPOT / AP */
+#define NET_TAB1_X1        634
+#define NET_TAB2_X0        646    /* MOD MENU */
+#define NET_TAB2_X1        937
+#define NET_TAB3_X0        949    /* STATUS / IP */
+#define NET_TAB3_X1       1240
 
 /* Content Area */
 #define NET_BODY_X0         40
@@ -106,7 +102,7 @@
 #define NET_ROW_CONNECT_X0 1060
 #define NET_ROW_CONNECT_X1 1220
 
-/* Mod Menu Geometry (Tab 3) */
+/* Mod Menu Geometry (Tab 2) */
 #define NET_MOD_PAD_Y0     174
 #define NET_MOD_PAD_Y1     218
 #define NET_MOD_PAD0_X0     60
@@ -133,7 +129,6 @@
 /* Tab IDs */
 enum {
     NET_TAB_WIFI = 0,
-    NET_TAB_BT,
     NET_TAB_HOTSPOT,
     NET_TAB_MODS,
     NET_TAB_STATUS
@@ -152,7 +147,6 @@ enum {
     TARGET_TAB1,
     TARGET_TAB2,
     TARGET_TAB3,
-    TARGET_TAB4,
     TARGET_TOGGLE,
     TARGET_ACTION,
     TARGET_ROW_CONNECT,
@@ -172,8 +166,6 @@ enum {
     NET_ACT_WIFI_TOGGLE,
     NET_ACT_WIFI_SCAN,
     NET_ACT_WIFI_CONNECT,   /* val = network row index */
-    NET_ACT_BT_TOGGLE,
-    NET_ACT_BT_SCAN,
     NET_ACT_HOTSPOT_TOGGLE,
     NET_ACT_NET_RESTART,
     NET_ACT_MOD_PAD,        /* val = 0..3 */

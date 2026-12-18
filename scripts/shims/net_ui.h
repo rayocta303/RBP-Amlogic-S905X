@@ -9,7 +9,7 @@
 void net_ui_init(void);
 
 /*
- * Render the top-bar Wi-Fi & Bluetooth strip into a buffer (e.g. shadow_fb).
+ * Render the top-bar Wi-Fi strip into a buffer (e.g. shadow_fb).
  * Only renders on performance screen when the top menu band is closed.
  */
 void net_ui_paint_strip(void *fb, int w, int h, int pitch_px, int bpp);

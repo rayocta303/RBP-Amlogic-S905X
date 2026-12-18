@@ -74,13 +74,43 @@ zcat /proc/config.gz | grep CONFIG_COMPAT
 └────────────────────────────────────────────────────────────────────────┘
 ```
 
-### 1. Display (`/dev/fb0`)
-- S905X HDMI is driven by `meson-drm`.
-- The display is initialized at `1280x800` (native XDJ-RX3 UI resolution) by forcing kernel display parameters in `/boot/uEnv.txt` or `/boot/armbianEnv.txt`:
+### 1. Display (`/dev/fb0`) & Resolution Deployment Rules
+- S905X HDMI output is driven by `meson-drm`.
+- **CRITICAL U-BOOT BOOTLOADER REQUIREMENT**:
+  On Amlogic S905X mainline U-Boot (`boot.cmd` / `boot.ini`), the kernel command line is built **strictly from `APPEND` in `/boot/uEnv.txt`**.
+  > [!WARNING]
+  > Setting `extraargs=...` in `/boot/armbianEnv.txt` is **SILENTLY IGNORED** by the U-Boot bootloader script!
+  > You MUST append the video parameters directly to the `APPEND=` line inside `/boot/uEnv.txt`:
+  > ```text
+  > APPEND=... video=HDMI-A-1:1280x800@60 vt.global_cursor_default=0
+  > ```
+
+#### The Generic LCD Controller EDID Trap & Double-Scaling:
+- Many portable 7-inch and 10.1-inch IPS HDMI display panels (such as `JRP7813S`, Waveshare, or generic Chinese driver boards) have factory EDID firmware that advertises `1024x600` as their primary DTD.
+- If `/boot/uEnv.txt` lacks `video=HDMI-A-1:1280x800@60`, the kernel DRM driver defaults to `1024x600`.
+- This causes disastrous **double scaling**:
+  1. `rbp` (native 1280×800) is software-downscaled by DirectFB to 1024×600.
+  2. The LCD display controller hardware upscales the 1024×600 HDMI signal back to 1280×800.
+- Small fonts (BPM, track title, key, time) lose single-pixel strokes and become blurry and illegible.
+
+#### Waveform & Beatgrid 12Hz Scrolling Flicker Cause:
+- DirectFB's scaler uses integer nearest-neighbor sampling:
+  $$\text{Column}_{\text{src}} = \lfloor x_{\text{out}} \times 1.25 \rfloor$$
+  Every 5th column (columns 4, 9, 14, 19, 24, ...) is completely discarded.
+- Static UI elements do not flicker because their pixel columns never move.
+- However, the **scrolling beatgrid lines and waveform amplitude peaks** move horizontally at 60 FPS. Every time a 1-pixel vertical hairline crosses a dropped column, it vanishes for 1 frame, creating a severe **12 Hz strobing/flickering** visual artifact.
+- Setting HDMI output to native **1280x800@60** provides a 1:1 horizontal mapping ($1280 \rightarrow 1280$). No columns are dropped, completely eliminating beatgrid flickering and keeping text razor-sharp.
+
+#### DirectFB Presentation Configuration (`rb.local.conf`):
+- In `/opt/rblive4/rb.local.conf`, configure:
   ```ini
-  extraargs=video=HDMI-A-1:1280x800@60
+  RB_DFB_PRESENT=scale
+  RB_DFB_PRESENT_FIT=stretch
+  RB_FB_LIE_BPP=32
   ```
-- DirectFB writes directly to single-page `/dev/fb0` with no desktop compositor interference.
+  - When the kernel framebuffer is at 1280×800, `scale` automatically detects the exact geometry match and falls through to **1:1 bit-perfect presentation (0% scaling overhead)**.
+  - > [!CAUTION]
+    > Do **NOT** set `RB_DFB_PRESENT=convert` when the framebuffer might be at 1024×600. DirectFB checks `fix.smem_len` and will fail the primary region's memory check, rendering a **completely black screen** with no UI. Always use `scale` with `stretch`.
 
 ### 2. Audio (`audioshim.so`)
 - The USB audio interface of DDJ-FLX6 or DDJ-FLX4 is exposed via ALSA:

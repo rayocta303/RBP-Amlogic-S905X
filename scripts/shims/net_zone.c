@@ -151,7 +151,7 @@ int net_feed(int down, int x, int y, int *act, int *val)
             return MZ_FEED_TAKEN;
         }
 
-        /* Tabs */
+        /* Tabs (4 Tabs: WI-FI, HOTSPOT, MODS, STATUS) */
         if (in_rect(x, y, NET_TAB0_X0, NET_TAB_Y0, NET_TAB0_X1, NET_TAB_Y1)) {
             s_pressed_target = TARGET_TAB0;
             return MZ_FEED_TAKEN;
@@ -168,12 +168,8 @@ int net_feed(int down, int x, int y, int *act, int *val)
             s_pressed_target = TARGET_TAB3;
             return MZ_FEED_TAKEN;
         }
-        if (in_rect(x, y, NET_TAB4_X0, NET_TAB_Y0, NET_TAB4_X1, NET_TAB_Y1)) {
-            s_pressed_target = TARGET_TAB4;
-            return MZ_FEED_TAKEN;
-        }
 
-        /* Mod Menu (Tab 3): Restart RBP / Apply button */
+        /* Mod Menu (Tab 2): Restart RBP / Apply button */
         if (s_tab == NET_TAB_MODS) {
             if (in_rect(x, y, NET_MOD_APPLY_X0, NET_MOD_APPLY_Y0, NET_MOD_APPLY_X1, NET_MOD_APPLY_Y1)) {
                 s_pressed_target = TARGET_MOD_APPLY;
@@ -231,24 +227,18 @@ int net_feed(int down, int x, int y, int *act, int *val)
             return MZ_FEED_TAKEN;
         }
         if (prev == TARGET_TAB1 && in_rect(x, y, NET_TAB1_X0, NET_TAB_Y0, NET_TAB1_X1, NET_TAB_Y1)) {
-            s_tab = NET_TAB_BT;
-            if (act) *act = NET_ACT_SET_TAB;
-            if (val) *val = NET_TAB_BT;
-            return MZ_FEED_TAKEN;
-        }
-        if (prev == TARGET_TAB2 && in_rect(x, y, NET_TAB2_X0, NET_TAB_Y0, NET_TAB2_X1, NET_TAB_Y1)) {
             s_tab = NET_TAB_HOTSPOT;
             if (act) *act = NET_ACT_SET_TAB;
             if (val) *val = NET_TAB_HOTSPOT;
             return MZ_FEED_TAKEN;
         }
-        if (prev == TARGET_TAB3 && in_rect(x, y, NET_TAB3_X0, NET_TAB_Y0, NET_TAB3_X1, NET_TAB_Y1)) {
+        if (prev == TARGET_TAB2 && in_rect(x, y, NET_TAB2_X0, NET_TAB_Y0, NET_TAB2_X1, NET_TAB_Y1)) {
             s_tab = NET_TAB_MODS;
             if (act) *act = NET_ACT_SET_TAB;
             if (val) *val = NET_TAB_MODS;
             return MZ_FEED_TAKEN;
         }
-        if (prev == TARGET_TAB4 && in_rect(x, y, NET_TAB4_X0, NET_TAB_Y0, NET_TAB4_X1, NET_TAB_Y1)) {
+        if (prev == TARGET_TAB3 && in_rect(x, y, NET_TAB3_X0, NET_TAB_Y0, NET_TAB3_X1, NET_TAB_Y1)) {
             s_tab = NET_TAB_STATUS;
             if (act) *act = NET_ACT_SET_TAB;
             if (val) *val = NET_TAB_STATUS;
@@ -267,8 +257,6 @@ int net_feed(int down, int x, int y, int *act, int *val)
         if (prev == TARGET_TOGGLE && in_rect(x, y, NET_TOGGLE_X0, NET_TOGGLE_Y0, tog_x1, NET_TOGGLE_Y1)) {
             if (s_tab == NET_TAB_WIFI) {
                 if (act) *act = NET_ACT_WIFI_TOGGLE;
-            } else if (s_tab == NET_TAB_BT) {
-                if (act) *act = NET_ACT_BT_TOGGLE;
             } else if (s_tab == NET_TAB_HOTSPOT) {
                 if (act) *act = NET_ACT_HOTSPOT_TOGGLE;
             } else if (s_tab == NET_TAB_STATUS) {
@@ -280,8 +268,6 @@ int net_feed(int down, int x, int y, int *act, int *val)
         if (prev == TARGET_ACTION && in_rect(x, y, NET_ACTION_X0, NET_ACTION_Y0, NET_ACTION_X1, NET_ACTION_Y1)) {
             if (s_tab == NET_TAB_WIFI) {
                 if (act) *act = NET_ACT_WIFI_SCAN;
-            } else if (s_tab == NET_TAB_BT) {
-                if (act) *act = NET_ACT_BT_SCAN;
             } else if (s_tab == NET_TAB_STATUS) {
                 if (act) *act = NET_ACT_NET_RESTART;
             }

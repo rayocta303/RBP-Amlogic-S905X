@@ -2,8 +2,8 @@
  * net_paint.h -- Renderer for OS Network & Wireless Settings overlay on XDJ-RX3.
  *
  * Implements pure pixel-accurate rendering into struct menu_view.
- * Provides the Top Bar Pill Box (Wi-Fi & Bluetooth icons) and the full
- * Network Settings overlay page (y: 50..709).
+ * Provides the Top Bar Pill Box (Wi-Fi icon) and the full
+ * Network Settings overlay page (y: 50..579).
  */
 
 #ifndef RBPI4B_NET_PAINT_H
@@ -43,10 +43,9 @@ struct net_render_state {
     struct net_wifi_item wifi_items[NET_MAX_WIFI_ITEMS];
 };
 
-/* Paint the top bar strip pill box (x: 742..828, y: 7..43) */
+/* Paint the top bar strip pill box (x: 939..1066, y: 8..44) */
 void net_strip_paint(const struct menu_view *v,
                      int wifi_active,
-                     int bt_active,
                      int pressed);
 
 /* Paint the full network overlay page (x: 0..1279, y: 50..709) */
