@@ -501,13 +501,32 @@ def cpu_usage():
 
 
 def fader_curve_read():
-    for p in (os.path.join(RUN_DIR, "fader_curve"), os.path.join(DEPLOY_ROOT, "fader_curve")):
-        try:
-            v = int(_text(p).strip())
-            if v in (0, 1, 2):
-                return v
-        except (OSError, ValueError):
-            pass
+    run_p = os.path.join(RUN_DIR, "fader_curve")
+    dep_p = os.path.join(DEPLOY_ROOT, "fader_curve")
+    run_v = None
+    dep_v = None
+    try:
+        v = int(_text(run_p).strip())
+        if v in (0, 1, 2):
+            run_v = v
+    except (OSError, ValueError):
+        pass
+    try:
+        v = int(_text(dep_p).strip())
+        if v in (0, 1, 2):
+            dep_v = v
+    except (OSError, ValueError):
+        pass
+    if run_v is not None:
+        if dep_v != run_v:
+            try:
+                with open(dep_p, "w") as f:
+                    f.write("%d\n" % run_v)
+            except OSError:
+                pass
+        return run_v
+    if dep_v is not None:
+        return dep_v
     return 1
 
 
@@ -551,11 +570,11 @@ def xfader_read():
 
 def xfader_write(mode):
     if mode == "thru":
-        en, cv = 0, None
+        en = 0
         label = "THRU (Disabled)"
-    elif mode in ("0", "1", "2"):
-        en, cv = 1, int(mode)
-        label = ("Slow", "Mid", "Fast")[cv]
+    elif mode == "on":
+        en = 1
+        label = "ON"
     else:
         return False, "invalid crossfader mode"
     for p in (os.path.join(RUN_DIR, "xfader_enable"), os.path.join(DEPLOY_ROOT, "xfader_enable")):
@@ -565,14 +584,6 @@ def xfader_write(mode):
                 f.write("%d\n" % en)
         except OSError:
             pass
-    if cv is not None:
-        for p in (os.path.join(RUN_DIR, "xfader_curve"), os.path.join(DEPLOY_ROOT, "xfader_curve")):
-            try:
-                os.makedirs(os.path.dirname(p), exist_ok=True)
-                with open(p, "w") as f:
-                    f.write("%d\n" % cv)
-            except OSError:
-                pass
     return True, "crossfader set to " + label
 
 
@@ -1147,7 +1158,7 @@ POLL_JS = """
     if (autoTimer) { clearInterval(autoTimer); autoTimer = null; }
     if (on) {
       autoTimer = setInterval(function () {
-        if (!document.hidden && current === 'player') tick();
+        if (!document.hidden && (current === 'player' || current === 'rbpsettings')) tick();
       }, 5000);
     }
     if (btnAuto) {
@@ -2287,13 +2298,13 @@ def render(conf, pid, frames, rate, facts, services, switches, depth, req_host="
     a('</td><td class=h>Synced with rbp SHORTCUT view</td></tr>')
     a('<tr><td class=k>Crossfader</td><td class=v>')
     if auth["writes"]:
-        cur_xf = "thru" if xf_en == 0 else str(xf_cv)
+        cur_xf = "thru" if xf_en == 0 else "on"
         a('<form method=post action=/xfader>%s</form>'
           % "".join('<button name=mode value="%s"%s>%s</button>'
                     % (mv, " class=cur" if mv == cur_xf else "", esc(mlbl))
-                    for mv, mlbl in (("thru", "THRU"), ("0", "Slow"), ("1", "Mid"), ("2", "Fast"))))
+                    for mv, mlbl in (("thru", "THRU"), ("on", "ON"))))
     else:
-        a("THRU" if xf_en == 0 else ("Slow", "Mid", "Fast")[xf_cv])
+        a("THRU" if xf_en == 0 else "ON")
     a('</td><td class=h>THRU disables crossfader</td></tr></table>')
     render_settings(a, conf, "rbp", auth)
     # The depth pair is the one reading that spans two sources -- the lie in the conf and the
