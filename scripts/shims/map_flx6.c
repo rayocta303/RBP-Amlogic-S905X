@@ -811,7 +811,6 @@ static void flx6_cc_abs(int ch, int cc, int val)
                if (v > 1023) v = 1023;
                g_fader[sch] = v;
                g_fader_seen[sch] = 1;
-               me_set_channel_fader(sch - 1, fval);
           } else if (key == K_XFADER) {
                flx6_sync_crossfader();
                if (g_xfader_enabled) {
@@ -1210,7 +1209,6 @@ static void flx6_switch_deck(int side, int new_layer)
      send_rx_key_f(K_FADER, OP_VALUE, sch, flx6_knobs.fader[new_layer], (float)flx6_knobs.fader[new_layer] / 1023.0f);
      send_rx_key_f(K_COLOR, OP_VALUE, sch, flx6_knobs.cfx[new_layer], (float)flx6_knobs.cfx[new_layer] / 1023.0f);
      g_fader[sch] = flx6_knobs.fader[new_layer];
-     me_set_channel_fader(side, flx6_shape_fader((float)flx6_knobs.fader[new_layer] / 1023.0f));
 
      klog("knobshim2: FLX6 %s Deck switched: Deck %d -> Deck %d (Target Player %d, Mixer + Jog + Pads shifted)\n",
           (side == 0) ? "Left" : "Right", old_layer + 1, new_layer + 1, side + 1);
@@ -1243,7 +1241,6 @@ static void flx6_startup(void)
           send_rx_key_f(K_COLOR, OP_VALUE, sch, flx6_knobs.cfx[layer], (float)flx6_knobs.cfx[layer] / 1023.0f);
           g_fader[sch] = flx6_knobs.fader[layer];
           g_fader_seen[sch] = 1;
-          me_set_channel_fader(side, flx6_shape_fader((float)flx6_knobs.fader[layer] / 1023.0f));
      }
      send_rx_key_f(K_MASTERLVL, OP_VALUE, CH_GLOBAL, flx6_knobs.masterlvl, 1.0f);
      send_rx_key_f(K_XFADER, OP_VALUE, CH_GLOBAL, flx6_knobs.xfader, (float)flx6_knobs.xfader / 1023.0f);
