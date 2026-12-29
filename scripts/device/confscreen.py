@@ -549,14 +549,32 @@ def fader_curve_write(curve):
 
 def xfader_read():
     en, rev = 1, 0
-    for p in (os.path.join(RUN_DIR, "xfader_enable"), os.path.join(DEPLOY_ROOT, "xfader_enable")):
-        try:
-            v = int(_text(p).strip())
-            if v in (0, 1):
-                en = v
-                break
-        except (OSError, ValueError):
-            pass
+    run_en = os.path.join(RUN_DIR, "xfader_enable")
+    dep_en = os.path.join(DEPLOY_ROOT, "xfader_enable")
+    rv = None
+    dv = None
+    try:
+        v = int(_text(run_en).strip())
+        if v in (0, 1):
+            rv = v
+    except (OSError, ValueError):
+        pass
+    try:
+        v = int(_text(dep_en).strip())
+        if v in (0, 1):
+            dv = v
+    except (OSError, ValueError):
+        pass
+    if rv is not None:
+        if dv != rv:
+            try:
+                with open(dep_en, "w") as f:
+                    f.write("%d\n" % rv)
+            except OSError:
+                pass
+        en = rv
+    elif dv is not None:
+        en = dv
     for p in (os.path.join(RUN_DIR, "xfader_reverse"), os.path.join(DEPLOY_ROOT, "xfader_reverse")):
         try:
             v = int(_text(p).strip())

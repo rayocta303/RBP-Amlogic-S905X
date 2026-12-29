@@ -549,9 +549,9 @@ static float flx6_shape_fader(float fval)
      if (fval <= 0.0f) return 0.0f;
      if (fval >= 1.0f) return 1.0f;
      if (g_fader_curve == 0)
-          return powf(fval, 2.5f);   /* Exponential: slow rise, smooth top */
+          return powf(fval, 3.5f);   /* Exponential: very quiet at bottom/mid, smooth swell at top */
      if (g_fader_curve == 2)
-          return powf(fval, 0.35f);  /* Fast: sharp cut-in */
+          return powf(fval, 0.22f);  /* Fast: sharp cut-in */
      return fval;                    /* Linear */
 }
 
@@ -1441,14 +1441,30 @@ static void flx6_event(const struct snd_seq_event *ev)
                return;
           }
 
-          /* Master CUE on CH_MIX */
+          /* Master/Booth CUE on CH_MIX: normal = Master CUE, +SHIFT = Crossfader THRU/ON */
           if (ch == CH_MIX && note == N_MASTER_CUE) {
                if (on) {
-                    int cur = me_get_master_cue();
-                    int want = (cur == 0) ? 1 : 0;
-                    me_set_master_cue(want);
-                    if (verbose)
-                         klog("knobshim2: FLX6 master cue -> %s\n", want ? "ON" : "OFF");
+                    if (flx6_shift_held[0] || flx6_shift_held[1]) {
+                         int new_en = g_xfader_enabled ? 0 : 1;
+                         g_xfader_enabled = new_en;
+                         FILE *fe = fopen("/run/rblive4/xfader_enable", "w");
+                         if (fe) { fprintf(fe, "%d\n", new_en); fclose(fe); }
+                         if (new_en) {
+                              me_set_crossfader_assign(0, 1);
+                              me_set_crossfader_assign(1, 2);
+                         } else {
+                              me_set_crossfader_assign(0, 0);
+                              me_set_crossfader_assign(1, 0);
+                         }
+                         klog("knobshim2: FLX6 SHIFT+BOOTH CUE -> Crossfader %s\n",
+                              new_en ? "ON" : "THRU (Disabled)");
+                    } else {
+                         int cur = me_get_master_cue();
+                         int want = (cur == 0) ? 1 : 0;
+                         me_set_master_cue(want);
+                         if (verbose)
+                              klog("knobshim2: FLX6 master cue -> %s\n", want ? "ON" : "OFF");
+                    }
                }
                return;
           }
