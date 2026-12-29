@@ -1246,6 +1246,16 @@ static void flx6_event(const struct snd_seq_event *ev)
                return;
           }
 
+          /* SHIFT + HEADPHONE CUE 3, 2, 1, 4 (note 104 on ch 0..3): Switch Sound Color FX.
+           * Handled BEFORE inactive deck layer filtering so all 4 buttons work regardless of deck switcher. */
+          if (ch >= 0 && ch <= 3 && note == N_CH_CUE_SHIFT) {
+               if (on) {
+                    static const int cfx_cue_slot[4] = { 2, 1, 0, 3 }; /* CH1->2, CH2->1, CH3->0, CH4->3 (order: 3,2,1,4) */
+                    flx6_select_cfx_slot(cfx_cue_slot[ch]);
+               }
+               return;
+          }
+
           /* Discard events from inactive deck layers (parks inactive deck so mixer/pads/jog don't move) */
           if (ch == CH_DECK1 || ch == CH_DECK3) {
                if (ch != flx6_deck_layer[0]) return;
@@ -1291,14 +1301,6 @@ static void flx6_event(const struct snd_seq_event *ev)
                     int slot = note - 48;
                     g_sampler_stop[slot]++;
                     klog("knobshim2: FLX6 SAMPLER stop slot %d\n", slot + 1);
-               }
-               return;
-          }
-
-          /* SHIFT + HEADPHONE CUE 1-4 (note 104 on ch 0..3): Switch Sound Color FX */
-          if (ch >= 0 && ch <= 3 && note == N_CH_CUE_SHIFT) {
-               if (on) {
-                    flx6_select_cfx_slot(ch);
                }
                return;
           }
