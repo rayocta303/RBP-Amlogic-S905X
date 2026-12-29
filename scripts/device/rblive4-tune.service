@@ -1,0 +1,11 @@
+[Unit]
+Description=rblive4 OS Performance & Audio Latency Tuning
+After=local-fs.target
+
+[Service]
+Type=oneshot
+ExecStart=/opt/rblive4/os-tune.sh
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target
