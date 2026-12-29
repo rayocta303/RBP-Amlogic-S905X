@@ -548,7 +548,7 @@ def fader_curve_write(curve):
 
 
 def xfader_read():
-    en, cv = 1, 1
+    en, rev = 1, 0
     for p in (os.path.join(RUN_DIR, "xfader_enable"), os.path.join(DEPLOY_ROOT, "xfader_enable")):
         try:
             v = int(_text(p).strip())
@@ -557,31 +557,33 @@ def xfader_read():
                 break
         except (OSError, ValueError):
             pass
-    for p in (os.path.join(RUN_DIR, "xfader_curve"), os.path.join(DEPLOY_ROOT, "xfader_curve")):
+    for p in (os.path.join(RUN_DIR, "xfader_reverse"), os.path.join(DEPLOY_ROOT, "xfader_reverse")):
         try:
             v = int(_text(p).strip())
-            if v in (0, 1, 2):
-                cv = v
+            if v in (0, 1):
+                rev = v
                 break
         except (OSError, ValueError):
             pass
-    return en, cv
+    return en, rev
 
 
 def xfader_write(mode):
     if mode == "thru":
-        en = 0
-        label = "THRU (Disabled)"
+        key, val, label = "xfader_enable", 0, "THRU (Disabled)"
     elif mode == "on":
-        en = 1
-        label = "ON"
+        key, val, label = "xfader_enable", 1, "ON"
+    elif mode == "rev_on":
+        key, val, label = "xfader_reverse", 1, "Reverse ON"
+    elif mode == "rev_off":
+        key, val, label = "xfader_reverse", 0, "Reverse OFF (Normal)"
     else:
         return False, "invalid crossfader mode"
-    for p in (os.path.join(RUN_DIR, "xfader_enable"), os.path.join(DEPLOY_ROOT, "xfader_enable")):
+    for p in (os.path.join(RUN_DIR, key), os.path.join(DEPLOY_ROOT, key)):
         try:
             os.makedirs(os.path.dirname(p), exist_ok=True)
             with open(p, "w") as f:
-                f.write("%d\n" % en)
+                f.write("%d\n" % val)
         except OSError:
             pass
     return True, "crossfader set to " + label
@@ -2286,7 +2288,7 @@ def render(conf, pid, frames, rate, facts, services, switches, depth, req_host="
     a('<section id=rbpsettings>')
     a("<h2>rbp settings</h2>")
     fc = fader_curve_read()
-    xf_en, xf_cv = xfader_read()
+    xf_en, xf_rev = xfader_read()
     a('<table><tr><td class=k>Channel Fader Curve</td><td class=v>')
     if auth["writes"]:
         a('<form method=post action=/fader_curve>%s</form>'
@@ -2299,12 +2301,16 @@ def render(conf, pid, frames, rate, facts, services, switches, depth, req_host="
     a('<tr><td class=k>Crossfader</td><td class=v>')
     if auth["writes"]:
         cur_xf = "thru" if xf_en == 0 else "on"
-        a('<form method=post action=/xfader>%s</form>'
-          % "".join('<button name=mode value="%s"%s>%s</button>'
-                    % (mv, " class=cur" if mv == cur_xf else "", esc(mlbl))
-                    for mv, mlbl in (("thru", "THRU"), ("on", "ON"))))
+        a('<form method=post action=/xfader style="display:inline">%s</form> '
+          '<form method=post action=/xfader style="display:inline;margin-left:8px">%s</form>'
+          % ("".join('<button name=mode value="%s"%s>%s</button>'
+                     % (mv, " class=cur" if mv == cur_xf else "", esc(mlbl))
+                     for mv, mlbl in (("thru", "THRU"), ("on", "ON"))),
+             "".join('<button name=mode value="%s"%s>%s</button>'
+                     % (rv, " class=cur" if (xf_rev == 1 and rv == "rev_on") or (xf_rev == 0 and rv == "rev_off") else "", esc(rlbl))
+                     for rv, rlbl in (("rev_off", "Normal"), ("rev_on", "Reverse")))))
     else:
-        a("THRU" if xf_en == 0 else "ON")
+        a("%s (%s)" % ("THRU" if xf_en == 0 else "ON", "Reverse" if xf_rev else "Normal"))
     a('</td><td class=h>THRU disables crossfader</td></tr></table>')
     render_settings(a, conf, "rbp", auth)
     # The depth pair is the one reading that spans two sources -- the lie in the conf and the

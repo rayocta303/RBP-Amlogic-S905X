@@ -540,12 +540,14 @@ static void flx6_pitch(int ch, int cc, int val)
 }
 
 static int g_xfader_enabled = 1;
+static int g_xfader_reverse = 0;
 
 static void flx6_sync_crossfader(void)
 {
      static unsigned long long last_check = 0;
      static int cached_curve = -1;
      static int cached_enabled = -1;
+     static int cached_reverse = -1;
      unsigned long long now = shim_now_ms();
      if (now - last_check < 500) return;
      last_check = now;
@@ -560,6 +562,20 @@ static void flx6_sync_crossfader(void)
           if (fscanf(fe, "%d", &v) == 1 && (v == 0 || v == 1))
                en = v;
           fclose(fe);
+     }
+
+     int rev = 0;
+     FILE *fr = fopen("/run/rblive4/xfader_reverse", "r");
+     if (!fr) fr = fopen("/opt/rblive4/xfader_reverse", "r");
+     if (fr) {
+          int v = 0;
+          if (fscanf(fr, "%d", &v) == 1 && (v == 0 || v == 1))
+               rev = v;
+          fclose(fr);
+     }
+     if (rev != cached_reverse) {
+          cached_reverse = rev;
+          g_xfader_reverse = rev;
      }
 
      int cv = 1;
@@ -615,21 +631,25 @@ static void flx6_sync_fader_curve(void)
           fclose(fc);
      }
 
+     /* MixerEngine ChannelFaderCurve table is reversed vs UI:
+      * UI 0 (Exp) -> ME 2, UI 1 (Lin) -> ME 1, UI 2 (Fast) -> ME 0. */
      /* Startup: apply persisted file to rbp UI + MixerEngine, or seed file from rbp UI */
      if (last_ui_curve < 0) {
           last_ui_curve = cur_ui;
           if (file_cv >= 0) {
+               int me_cv = 2 - file_cv;
                last_file_curve = file_cv;
                if (file_cv != cur_ui)
                     rbp_set_util_ch_fader_curve(file_cv);
-               me_set_channel_fader_curve(0, file_cv);
-               me_set_channel_fader_curve(1, file_cv);
+               me_set_channel_fader_curve(0, me_cv);
+               me_set_channel_fader_curve(1, me_cv);
                last_ui_curve = file_cv;
-               klog("knobshim2: channel fader curve seeded from file -> %d\n", file_cv);
+               klog("knobshim2: channel fader curve seeded from file -> ui=%d me=%d\n", file_cv, me_cv);
           } else {
+               int me_cv = 2 - cur_ui;
                last_file_curve = cur_ui;
-               me_set_channel_fader_curve(0, cur_ui);
-               me_set_channel_fader_curve(1, cur_ui);
+               me_set_channel_fader_curve(0, me_cv);
+               me_set_channel_fader_curve(1, me_cv);
                FILE *fw = fopen("/run/rblive4/fader_curve", "w");
                if (fw) { fprintf(fw, "%d\n", cur_ui); fclose(fw); }
           }
@@ -638,27 +658,29 @@ static void flx6_sync_fader_curve(void)
 
      /* 1. Web Config changed the file -> push to rbp UI and MixerEngine */
      if (file_cv >= 0 && file_cv != last_file_curve) {
+          int me_cv = 2 - file_cv;
           last_file_curve = file_cv;
           last_ui_curve = file_cv;
           if (file_cv != cur_ui)
                rbp_set_util_ch_fader_curve(file_cv);
-          me_set_channel_fader_curve(0, file_cv);
-          me_set_channel_fader_curve(1, file_cv);
-          klog("knobshim2: channel fader curve updated from web -> %d\n", file_cv);
+          me_set_channel_fader_curve(0, me_cv);
+          me_set_channel_fader_curve(1, me_cv);
+          klog("knobshim2: channel fader curve updated from web -> ui=%d me=%d\n", file_cv, me_cv);
           return;
      }
 
      /* 2. User changed curve in rbp SHORTCUT view -> apply to MixerEngine + write back to file for Web Config */
      if (cur_ui != last_ui_curve) {
+          int me_cv = 2 - cur_ui;
           last_ui_curve = cur_ui;
           last_file_curve = cur_ui;
-          me_set_channel_fader_curve(0, cur_ui);
-          me_set_channel_fader_curve(1, cur_ui);
+          me_set_channel_fader_curve(0, me_cv);
+          me_set_channel_fader_curve(1, me_cv);
           FILE *fw = fopen("/run/rblive4/fader_curve", "w");
           if (fw) { fprintf(fw, "%d\n", cur_ui); fclose(fw); }
           fw = fopen("/opt/rblive4/fader_curve", "w");
           if (fw) { fprintf(fw, "%d\n", cur_ui); fclose(fw); }
-          klog("knobshim2: channel fader curve synced from rbp SHORTCUT -> %d\n", cur_ui);
+          klog("knobshim2: channel fader curve synced from rbp SHORTCUT -> ui=%d me=%d\n", cur_ui, me_cv);
      }
 }
 
@@ -786,11 +808,13 @@ static void flx6_cc_abs(int ch, int cc, int val)
           } else if (key == K_XFADER) {
                flx6_sync_crossfader();
                if (g_xfader_enabled) {
-                    me_set_crossfader(fval);
-                    send_rx_key_f(key, OP_VALUE, 0, v, fval);
+                    int xv = g_xfader_reverse ? (1023 - v) : v;
+                    float xf = g_xfader_reverse ? (1.0f - fval) : fval;
+                    me_set_crossfader(xf);
+                    send_rx_key_f(key, OP_VALUE, 0, xv, xf);
                     if (verbose)
-                         klog("knobshim2: crossfader val=%d f=%.3f (curve=%d)\n",
-                              v, (double)fval, me_get_crossfader_curve());
+                         klog("knobshim2: crossfader val=%d f=%.3f rev=%d (curve=%d)\n",
+                              xv, (double)xf, g_xfader_reverse, me_get_crossfader_curve());
                } else {
                     if (verbose)
                          klog("knobshim2: crossfader ignored (disabled)\n");
