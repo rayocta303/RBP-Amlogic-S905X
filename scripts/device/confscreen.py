@@ -482,8 +482,8 @@ def cpu_usage():
         return []
     if not _CPU_PREV:
         _CPU_PREV = cur
-        time.sleep(0.15)
-        cur = _read_proc_stat()
+        return [("CPU Total" if k == "cpu" else ("Core %s" % k[3:]), 0.0)
+                for k in sorted(cur.keys(), key=lambda k: (0, -1) if k == "cpu" else (1, int(k[3:]) if k[3:].isdigit() else 999))]
     out = []
     keys = sorted(cur.keys(), key=lambda k: (0, -1) if k == "cpu" else (1, int(k[3:]) if k[3:].isdigit() else 999))
     for k in keys:
@@ -532,9 +532,10 @@ def unit_facts():
             facts["temp_c"] = int(t) / 1000.0
         except ValueError:
             pass
-    raw = _run([VCGENCMD, "get_throttled"])
-    if raw.startswith("throttled="):
-        facts["throttled"] = decode_throttled(raw.split("=", 1)[1])
+    if shutil.which(VCGENCMD):
+        raw = _run([VCGENCMD, "get_throttled"])
+        if raw.startswith("throttled="):
+            facts["throttled"] = decode_throttled(raw.split("=", 1)[1])
     return facts
 
 
@@ -1062,7 +1063,25 @@ POLL_JS = """
   applyTab();
   var flash = document.querySelector('.flash');
   if (flash) { setTimeout(function () { flash.style.display = 'none'; }, 8000); }
-  setInterval(function () { if (current === 'player') tick(); }, 3000);
+
+  var autoTimer = null;
+  var btnAuto = document.getElementById('btn_autorefresh');
+  var btnMan = document.getElementById('btn_refresh_now');
+  function setAuto(on) {
+    if (autoTimer) { clearInterval(autoTimer); autoTimer = null; }
+    if (on) {
+      autoTimer = setInterval(function () {
+        if (!document.hidden && current === 'player') tick();
+      }, 5000);
+    }
+    if (btnAuto) {
+      btnAuto.textContent = 'Auto Refresh: ' + (on ? 'ON (5s)' : 'OFF');
+      btnAuto.classList.toggle('cur', !!on);
+    }
+  }
+  if (btnMan) btnMan.addEventListener('click', function () { tick(); });
+  if (btnAuto) btnAuto.addEventListener('click', function () { setAuto(!autoTimer); });
+  setAuto(false);
 })();
 </script>
 """
@@ -1807,7 +1826,11 @@ def render(conf, pid, frames, rate, facts, services, switches, depth, req_host="
         # No "the data re-reads every Ns" any more: it described the machinery rather than the
         # page, and the poll is invisible when it works -- which is the whole design. The clock
         # stays, because a stale page and a live one look identical without it.
-        a('<div class=sub>page %d &middot; %s</div>'
+        a('<div class=sub style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">'
+          '<span>page %d &middot; %s</span>'
+          '<button type=button id=btn_refresh_now>Refresh</button>'
+          '<button type=button id=btn_autorefresh>Auto Refresh: OFF</button>'
+          '</div>'
           % (PORT, esc(time.strftime("%H:%M:%S"))))
         if auth["flash"]:
             a('<div class="flash%s">%s</div>'
