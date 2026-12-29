@@ -454,8 +454,54 @@ def player_depth():
     return "not a build this tree produced"
 
 
+_CPU_PREV = {}
+
+
+def _read_proc_stat():
+    res = {}
+    for line in _text(os.path.join(PROC, "stat")).splitlines():
+        parts = line.split()
+        if not parts or not parts[0].startswith("cpu"):
+            continue
+        try:
+            vals = [int(x) for x in parts[1:]]
+        except ValueError:
+            continue
+        if len(vals) < 4:
+            continue
+        idle = vals[3] + (vals[4] if len(vals) > 4 else 0)
+        total = sum(vals)
+        res[parts[0]] = (idle, total)
+    return res
+
+
+def cpu_usage():
+    global _CPU_PREV
+    cur = _read_proc_stat()
+    if not cur:
+        return []
+    if not _CPU_PREV:
+        _CPU_PREV = cur
+        time.sleep(0.15)
+        cur = _read_proc_stat()
+    out = []
+    keys = sorted(cur.keys(), key=lambda k: (0, -1) if k == "cpu" else (1, int(k[3:]) if k[3:].isdigit() else 999))
+    for k in keys:
+        if k not in _CPU_PREV:
+            continue
+        pi, pt = _CPU_PREV[k]
+        ci, ct = cur[k]
+        dt = ct - pt
+        di = ci - pi
+        pct = max(0.0, min(100.0, ((dt - di) * 100.0 / dt))) if dt > 0 else 0.0
+        label = "CPU Total" if k == "cpu" else ("Core %s" % k[3:])
+        out.append((label, pct))
+    _CPU_PREV = cur
+    return out
+
+
 def unit_facts():
-    """uptime, load, memory, temperature -- each guarded, because a status page must report
+    """uptime, load, memory, cpu, swap, temperature -- each guarded, because a status page must report
     a missing file rather than fail on it."""
     facts = {}
     up = _text(os.path.join(PROC, "uptime")).split()
@@ -470,13 +516,16 @@ def unit_facts():
     mem = {}
     for line in _text(os.path.join(PROC, "meminfo")).splitlines():
         p = line.split()
-        if len(p) >= 2 and p[0].rstrip(":") in ("MemTotal", "MemAvailable", "Buffers", "Cached"):
+        if len(p) >= 2 and p[0].rstrip(":") in ("MemTotal", "MemAvailable", "Buffers", "Cached", "SwapTotal", "SwapFree"):
             try:
                 mem[p[0].rstrip(":")] = int(p[1]) // 1024
             except ValueError:
                 pass
     if mem:
         facts["mem"] = mem
+    cpus = cpu_usage()
+    if cpus:
+        facts["cpus"] = cpus
     t = _text(os.path.join(SYSFS, "class/thermal/thermal_zone0/temp")).strip()
     if t:
         try:
@@ -868,6 +917,14 @@ pre { background: #0d0f14; border: 1px solid #232833; border-radius: 4px; paddin
 .shot { margin-top: 6px; } .shot img { max-width: 100%; border: 1px solid #232833; }
 .flash { margin: 8px 0; padding: 6px 9px; border-radius: 4px; background: #16232e;
          border: 1px solid #2b4257; color: #cfe3f5; }
+.pbar-wrap { display: flex; align-items: center; gap: 10px; max-width: 480px; }
+.pbar { flex: 1; height: 10px; background: #0d0f14; border: 1px solid #262a33;
+        border-radius: 999px; overflow: hidden; min-width: 140px; }
+.pfill { height: 100%; border-radius: 999px; transition: width .25s ease; }
+.pfill.ok { background: #a3be8c; }
+.pfill.warn { background: #ebcb8b; }
+.pfill.bad { background: #bf616a; }
+.ptxt { font-size: 12px; color: #d8dee9; white-space: nowrap; }
 .flash.bad { background: #3a1f22; border-color: #5c2b2f; color: #eda6ac; }
 form { display: inline; }
 button { font: inherit; padding: 3px 9px; margin-right: 6px; border-radius: 4px;
@@ -1005,6 +1062,7 @@ POLL_JS = """
   applyTab();
   var flash = document.querySelector('.flash');
   if (flash) { setTimeout(function () { flash.style.display = 'none'; }, 8000); }
+  setInterval(function () { if (current === 'player') tick(); }, 3000);
 })();
 </script>
 """
@@ -1723,6 +1781,7 @@ def render_sampler(a, auth):
       });
     });
   });
+  setInterval(function () { if (current === 'player') tick(); }, 3000);
 })();
 </script>""")
     a("</section>")
@@ -1798,17 +1857,39 @@ def render(conf, pid, frames, rate, facts, services, switches, depth, req_host="
     a("<tr><td class=k>log</td><td>%s</td></tr>" % esc(RBP_LOG))
     a("</table>")
     # --- and the machine it is running on, in the same tab ---
+    def _pbar(pct, text):
+        p = max(0.0, min(100.0, float(pct)))
+        c = "bad" if p >= 85.0 else ("warn" if p >= 65.0 else "ok")
+        return ('<div class=pbar-wrap><div class=pbar><div class="pfill %s" style="width:%.1f%%"></div></div>'
+                '<span class=ptxt>%s</span></div>' % (c, p, esc(text)))
+
     a("<h2>device info</h2><table>")
     if "uptime" in facts:
         a("<tr><td class=k>uptime</td><td>%.0f s</td></tr>" % facts["uptime"])
     if "load" in facts:
         a("<tr><td class=k>load</td><td>%s</td></tr>" % esc(facts["load"]))
+    for lbl, cpct in facts.get("cpus", []):
+        a("<tr><td class=k>%s</td><td>%s</td></tr>" % (esc(lbl), _pbar(cpct, "%.1f%%" % cpct)))
     if "mem" in facts:
         m = facts["mem"]
-        a("<tr><td class=k>memory</td><td>%s MB available of %s MB</td></tr>"
-          % (esc(m.get("MemAvailable", "?")), esc(m.get("MemTotal", "?"))))
+        mt = m.get("MemTotal", 0)
+        ma = m.get("MemAvailable", 0)
+        if mt > 0:
+            mu = max(0, mt - ma)
+            mpct = mu * 100.0 / mt
+            a("<tr><td class=k>RAM</td><td>%s</td></tr>"
+              % _pbar(mpct, "%d / %d MB (%.0f%%)" % (mu, mt, mpct)))
+        st = m.get("SwapTotal", 0)
+        sf = m.get("SwapFree", 0)
+        if st > 0:
+            su = max(0, st - sf)
+            spct = su * 100.0 / st
+            a("<tr><td class=k>Swap / ZRAM</td><td>%s</td></tr>"
+              % _pbar(spct, "%d / %d MB (%.0f%%)" % (su, st, spct)))
     if "temp_c" in facts:
-        a("<tr><td class=k>SoC temperature</td><td>%.1f &deg;C</td></tr>" % facts["temp_c"])
+        tc = facts["temp_c"]
+        tpct = max(0.0, min(100.0, tc * 100.0 / 85.0))
+        a("<tr><td class=k>SoC temperature</td><td>%s</td></tr>" % _pbar(tpct, "%.1f °C" % tc))
     th = facts.get("throttled")
     if th:
         now = ", ".join(th["now"]) or "none"
@@ -1816,10 +1897,30 @@ def render(conf, pid, frames, rate, facts, services, switches, depth, req_host="
         c = "bad" if th["now"] else "dim"
         a("<tr><td class=k>power (get_throttled %s)</td><td class=%s>now: %s<br>has occurred: %s</td></tr>"
           % (esc(th["raw"]), c, esc(now), esc(was)))
-    fs = free_space(DEPLOY_ROOT)
-    if fs:
-        a("<tr><td class=k>free space on %s</td><td>%.1f GB of %.1f GB (%.0f%%)</td></tr>"
-          % (esc(DEPLOY_ROOT), fs[0] / 1e9, fs[1] / 1e9, fs[2]))
+    seen_devs = set()
+    for sp_label, sp_path in (
+        ("Storage (/)", "/"),
+        ("Storage (/boot)", "/boot"),
+        ("USB 1", os.path.join(DEPLOY_ROOT, "media", "usb1", "sda1")),
+        ("USB 2", os.path.join(DEPLOY_ROOT, "media", "usb2", "sda1")),
+    ):
+        if not os.path.exists(sp_path):
+            continue
+        try:
+            dev_id = os.stat(sp_path).st_dev
+        except OSError:
+            continue
+        if dev_id in seen_devs:
+            continue
+        seen_devs.add(dev_id)
+        fs = free_space(sp_path)
+        if fs:
+            avail_b, total_b, avail_pct = fs
+            used_b = max(0, total_b - avail_b)
+            used_pct = 100.0 - avail_pct
+            a("<tr><td class=k>%s</td><td>%s</td></tr>"
+              % (esc(sp_label),
+                 _pbar(used_pct, "%.1f / %.1f GB (%.0f%%)" % (used_b / 1e9, total_b / 1e9, used_pct))))
     hl = tail(HEALTH_LOG, 1)
     if hl:
         a("<tr><td class=k>health (last)</td><td>%s</td></tr>" % esc(hl[-1]))
