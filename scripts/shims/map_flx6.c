@@ -568,6 +568,9 @@ static void flx6_apply_channel_fader(int side, int v10)
      g_fader_seen[sch] = 1;
      me_set_channel_fader(side, shaped);
      send_rx_key_f(K_FADER, OP_VALUE, sch, sv, shaped);
+     if (verbose)
+          klog("knobshim2: fader side=%d curve=%d raw=%d shaped=%.3f me=%.3f\n",
+               side, g_fader_curve, v10, (double)shaped, (double)me_get_channel_fader(side));
 }
 
 static void flx6_sync_crossfader(void)
