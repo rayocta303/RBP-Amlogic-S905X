@@ -741,86 +741,90 @@ static void led_refresh(void)
            * does -- hence the mode read and the clearing of the old base. */
           if (led_pads && n->pad_ch >= 0 && n->n_pad_base[0] >= 0) {
                int pch = n->pad_ch_fn ? n->pad_ch_fn(i) : (i ? n->pad_ch2 : n->pad_ch);
-               int m = rbp_pad_mode(i);
-               /* -1 = the chain is not up, 4 = rbp's size-bank echo: neither
-                * names a mode, so the pads are left exactly as they are -- the
-                * same rule, for the same reason, as the mode LEDs below. Darking
-                * them would be a lie about a mode that has not changed. */
-               if (pch >= 0 && m >= 0 && m < 4) {
-                    int base = n->n_pad_base[m];
-
-                    /* A mode change moves the note each pad answers to, so the
-                     * eight notes the LAST mode used have to be cleared before
-                     * the new ones are sent: rbp's state for a pad can be the
-                     * same in both modes, and then the pad would stay lit at a
-                     * note the panel has already moved away from -- stuck until
-                     * that mode came back. The velocity cache is dropped with
-                     * them, so the new notes go out on the next tick rather than
-                     * waiting for the resend timer. */
-                    if (base != led_pad_base[i]) {
-                         if (led_pad_base[i] >= 0) {
-                              for (int p = 0; p < LED_PAD_COUNT; p++)
-                                   led_pad_apply(pch, led_pad_base[i] + p,
-                                                 &led_pad_last[i][p], 0);
-                              memset(led_pad_last[i], -1, sizeof(led_pad_last[0]));
+               if (g_sampler_mode[i]) {
+                    if (pch >= 0) {
+                         if (48 != led_pad_base[i]) {
+                              if (led_pad_base[i] >= 0) {
+                                   for (int p = 0; p < LED_PAD_COUNT; p++)
+                                        led_pad_apply(pch, led_pad_base[i] + p,
+                                                      &led_pad_last[i][p], 0);
+                                   memset(led_pad_last[i], -1, sizeof(led_pad_last[0]));
+                              }
+                              led_pad_base[i] = 48;
                          }
-                         led_pad_base[i] = base;
+                         unsigned int lmask = g_sampler_loaded_mask;
+                         unsigned int pmask = g_sampler_playing_mask;
+                         for (int p = 0; p < LED_PAD_COUNT; p++) {
+                              int on = 0;
+                              if (pmask & (1u << p))
+                                   on = blink;
+                              else if (lmask & (1u << p))
+                                   on = 1;
+                              unsigned char vel = 0;
+                              if (on) {
+                                   unsigned int col = g_sampler_color[p];
+                                   if (col && n->pad_enc != LED_ENC_NONE)
+                                        vel = led_encode(n->pad_enc,
+                                                         (col >> 16) & 0xFF,
+                                                         (col >> 8) & 0xFF,
+                                                         col & 0xFF);
+                                   else
+                                        vel = 0x7f;
+                              }
+                              led_pad_apply(pch, 48 + p, &led_pad_last[i][p], vel);
+                         }
                     }
+               } else {
+                    int m = rbp_pad_mode(i);
+                    /* -1 = the chain is not up, 4 = rbp's size-bank echo: neither
+                     * names a mode, so the pads are left exactly as they are -- the
+                     * same rule, for the same reason, as the mode LEDs below. Darking
+                     * them would be a lie about a mode that has not changed. */
+                    if (pch >= 0 && m >= 0 && m < 4) {
+                         int base = n->n_pad_base[m];
 
-                    for (int p = 0; p < LED_PAD_COUNT; p++) {
-                         unsigned char rgb[3];
-                         int pnote = base + p;
-                         int st = ledstat_state(LED_PAD_FIRST + (unsigned)p,
-                                                (unsigned)i + 1);
-                         /* An unassigned pad is DARK, not white. rbp keeps
-                          * every pad's State at 1 and separates an empty one
-                          * from a loaded one by a flag beside the state and by
-                          * colour alone (rbp_abi.h has the measurement), so a
-                          * State-only rule lights all eight white pads in HOT
-                          * CUE -- which is what the operator's panel showed, and
-                          * not what an RX3 or this unit's own cues do. */
-                         if (st <= 0 ||
-                             ledstat_unassigned(LED_PAD_FIRST + (unsigned)p,
-                                                (unsigned)i + 1) ||
-                             !ledstat_rgb(LED_PAD_FIRST + (unsigned)p,
-                                          (unsigned)i + 1, rgb)) {
-                              led_pad_apply(pch, pnote,
-                                            &led_pad_last[i][p], 0);
-                         } else if (st == 2 || st == 3) {
-                              /* 2 is rbp's blink request, and the cadence for
-                               * it is rbp's own period out of the same entry.
-                               * 3 is the state rbp puts the ENGAGED beat-loop
-                               * pad in while its seven siblings stay at 1 --
-                               * measured 2026-10-01 on a paused deck, moving
-                               * the loop from pad 5 to pad 7 and watching the
-                               * 3 move with it, and clearing when the loop was
-                               * let go (ledstat_state's comment has the run).
-                               * rbp asks for no blink there -- it has no period
-                               * at all for a pad at 3 -- so that one keeps this
-                               * file's own cadence.
-                               *
-                               * Blink is the rendering, and it is a choice
-                               * worth naming: this panel's pads are OFF/ON
-                               * only -- Pioneer's own list gives every one of
-                               * its 350 LED rows as 0x00 or 0x7F -- so
-                               * "dimmer than its neighbours" cannot be sent
-                               * and *some* difference is the only alternative
-                               * to the eight looking identical, which is
-                               * exactly the operator's report ("aren't they
-                               * supposed to flash when engaged?"). Before
-                               * this, 3 fell into the solid branch below and
-                               * an engaged loop was invisible on the panel
-                               * while rbp's own screen highlighted the cell. */
-                              int ph = (st == 2)
-                                   ? led_blink_for(LED_PAD_FIRST + (unsigned)p,
-                                                   (unsigned)i + 1)
-                                   : blink;
-                              led_pad_apply(pch, pnote, &led_pad_last[i][p],
-                                   ph ? led_encode(n->pad_enc,
-                                                   rgb[0], rgb[1], rgb[2]) : 0);
-                         } else {
-                              led_pad_apply(pch, pnote, &led_pad_last[i][p],
-                                   led_encode(n->pad_enc, rgb[0], rgb[1], rgb[2]));
+                         /* A mode change moves the note each pad answers to, so the
+                          * eight notes the LAST mode used have to be cleared before
+                          * the new ones are sent: rbp's state for a pad can be the
+                          * same in both modes, and then the pad would stay lit at a
+                          * note the panel has already moved away from -- stuck until
+                          * that mode came back. The velocity cache is dropped with
+                          * them, so the new notes go out on the next tick rather than
+                          * waiting for the resend timer. */
+                         if (base != led_pad_base[i]) {
+                              if (led_pad_base[i] >= 0) {
+                                   for (int p = 0; p < LED_PAD_COUNT; p++)
+                                        led_pad_apply(pch, led_pad_base[i] + p,
+                                                      &led_pad_last[i][p], 0);
+                                   memset(led_pad_last[i], -1, sizeof(led_pad_last[0]));
+                              }
+                              led_pad_base[i] = base;
+                         }
+
+                         for (int p = 0; p < LED_PAD_COUNT; p++) {
+                              unsigned char rgb[3];
+                              int pnote = base + p;
+                              int st = ledstat_state(LED_PAD_FIRST + (unsigned)p,
+                                                     (unsigned)i + 1);
+                              if (st <= 0 ||
+                                  ledstat_unassigned(LED_PAD_FIRST + (unsigned)p,
+                                                     (unsigned)i + 1) ||
+                                  !ledstat_rgb(LED_PAD_FIRST + (unsigned)p,
+                                               (unsigned)i + 1, rgb)) {
+                                   led_pad_apply(pch, pnote,
+                                                 &led_pad_last[i][p], 0);
+                              } else if (st == 2 || st == 3) {
+                                   int ph = (st == 2)
+                                        ? led_blink_for(LED_PAD_FIRST + (unsigned)p,
+                                                        (unsigned)i + 1)
+                                        : blink;
+                                   led_pad_apply(pch, pnote, &led_pad_last[i][p],
+                                        ph ? led_encode(n->pad_enc,
+                                                        rgb[0], rgb[1], rgb[2]) : 0);
+                              } else {
+                                   led_pad_apply(pch, pnote, &led_pad_last[i][p],
+                                        led_encode(n->pad_enc, rgb[0], rgb[1], rgb[2]));
+                              }
                          }
                     }
                }
@@ -840,12 +844,19 @@ static void led_refresh(void)
            * all four would be a lie about a mode that has not changed, and
            * lighting one of them would be a guess. */
           if (n->n_mode[0] >= 0) {
-               int m = rbp_pad_mode(i);
-               if (m >= 0 && m < 4) {
+               if (g_sampler_mode[i]) {
                     for (int k = 0; k < 4; k++)
                          if (n->n_mode[k] >= 0)
                               led_send(sch, n->n_mode[k],
-                                       &led_last[i][L_MODE0 + k], k == m);
+                                       &led_last[i][L_MODE0 + k], 0);
+               } else {
+                    int m = rbp_pad_mode(i);
+                    if (m >= 0 && m < 4) {
+                         for (int k = 0; k < 4; k++)
+                              if (n->n_mode[k] >= 0)
+                                   led_send(sch, n->n_mode[k],
+                                            &led_last[i][L_MODE0 + k], k == m);
+                    }
                }
           }
 

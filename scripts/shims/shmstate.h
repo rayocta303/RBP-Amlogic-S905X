@@ -52,7 +52,7 @@
  * symptom but a dead knob. The bump is what makes that direction loud too, which
  * is the whole reason to bump for an addition. */
 #ifndef SHMSTATE_ABI_VERSION
-#define SHMSTATE_ABI_VERSION 2
+#define SHMSTATE_ABI_VERSION 4
 #endif
 
 /* The preload order that satisfies this contract; quoted in error messages so
@@ -105,6 +105,16 @@ extern volatile int   g_split_cue;
  * messages; a target with no meters (the DDJ-FLX4) just ignores them. */
 extern volatile int   g_vu_peak[2];
 
+/* Custom 8-slot sampler state shared between controls shim and audio shim. */
+#define SHMSTATE_SAMPLER_SLOTS 8
+extern volatile unsigned int g_sampler_trig[SHMSTATE_SAMPLER_SLOTS];
+extern volatile unsigned int g_sampler_rel[SHMSTATE_SAMPLER_SLOTS];
+extern volatile unsigned int g_sampler_stop[SHMSTATE_SAMPLER_SLOTS];
+extern volatile unsigned int g_sampler_loaded_mask;
+extern volatile unsigned int g_sampler_playing_mask;
+extern volatile unsigned int g_sampler_color[SHMSTATE_SAMPLER_SLOTS];
+extern volatile int          g_sampler_mode[2];
+
 /* Defined once, in shmstate.c. Read (never written) by consumers. */
 extern const int shmstate_abi_version;
 
@@ -121,6 +131,13 @@ extern const int shmstate_abi_version;
     X("g_speaker_on")           \
     X("g_split_cue")            \
     X("g_vu_peak")              \
+    X("g_sampler_trig")         \
+    X("g_sampler_rel")          \
+    X("g_sampler_stop")         \
+    X("g_sampler_loaded_mask")  \
+    X("g_sampler_playing_mask") \
+    X("g_sampler_color")        \
+    X("g_sampler_mode")         \
     X("shmstate_abi_version")
 
 /*

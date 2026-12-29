@@ -91,11 +91,12 @@
 #define N_CH_CUE      84   /* Channel CUE (PFL) */
 #define N_CH_CUE_SHIFT 104 /* +SHIFT Channel CUE 1-4 -> Color FX */
 
-/* Pad mode buttons (Positional mapping for RX3) */
-#define N_MODE_HOT    27   /* HOT CUE */
-#define N_MODE_PFX1   30   /* PAD FX 1 -> AUTO BEAT LOOP */
-#define N_MODE_JUMP   32   /* BEAT JUMP -> SLIP BEAT LOOP */
-#define N_MODE_SMPL   34   /* SAMPLER -> BEAT JUMP */
+/* Pad mode buttons */
+#define N_MODE_HOT      27   /* HOT CUE */
+#define N_MODE_PFX1     30   /* PAD FX -> RELEASE FX / SLIP LOOP */
+#define N_MODE_JUMP     32   /* BEAT JUMP -> BEAT JUMP */
+#define N_MODE_BEATLOOP 109  /* +SHIFT BEAT JUMP (BEAT LOOP) -> AUTO BEAT LOOP */
+#define N_MODE_SMPL     34   /* SAMPLER -> custom audio sampler */
 
 /* Deck select toggle notes */
 #define N_DECK_TOGGLE 114  /* Deck 3/4 button press (ignored on RX3) */
@@ -796,11 +797,11 @@ static void flx6_build(void)
           add_note(rch, N_MEM_CUE, K_MEM_CUE, sch);
           add_note(rch, N_MEM_DEL, K_MEM_DEL, sch);
 
-          /* Pad mode buttons (positional mapping for RX3) */
+          /* Pad mode buttons */
           add_note(rch, N_MODE_HOT, K_HOTCUE, sch);
-          add_note(rch, N_MODE_PFX1, K_ALOOP, sch);
-          add_note(rch, N_MODE_JUMP, K_SLIPLOOP, sch);
-          add_note(rch, N_MODE_SMPL, K_BEATJUMP, sch);
+          add_note(rch, N_MODE_PFX1, K_SLIPLOOP, sch);
+          add_note(rch, N_MODE_JUMP, K_BEATJUMP, sch);
+          add_note(rch, N_MODE_BEATLOOP, K_ALOOP, sch);
 
           /* Mixer strip on deck channels */
           add_abs(rch, CC_TRIM, K_TRIM, sch);
@@ -818,9 +819,9 @@ static void flx6_build(void)
           int sch = side + 1;
           for (int p = 0; p < 8; p++) {
                add_note(rch,  0 + p, K_PAD1 + p, sch);  /* HOT CUE */
-               add_note(rch, 16 + p, K_PAD1 + p, sch);  /* PAD FX 1 -> AUTO BEAT LOOP */
-               add_note(rch, 32 + p, K_PAD1 + p, sch);  /* BEAT JUMP -> SLIP BEAT LOOP */
-               add_note(rch, 48 + p, K_PAD1 + p, sch);  /* SAMPLER -> BEAT JUMP */
+               add_note(rch, 16 + p, K_PAD1 + p, sch);  /* PAD FX -> RELEASE FX / SLIP LOOP */
+               add_note(rch, 32 + p, K_PAD1 + p, sch);  /* BEAT JUMP -> BEAT JUMP */
+               add_note(rch, 96 + p, K_PAD1 + p, sch);  /* +SHIFT BEAT JUMP (BEAT LOOP) -> AUTO BEAT LOOP */
           }
      }
 
@@ -1055,7 +1056,7 @@ static void flx6_clear_channel_leds(int ch, int pad_ch)
      static const int deck_notes[] = {
           N_PLAY, N_CUE, N_IN, N_OUT, N_4BEAT, N_SYNC, N_SYNC_SHIFT,
           N_MASTER, N_TEMPO_RANGE, N_MODE_HOT, N_MODE_PFX1, N_MODE_JUMP,
-          N_MODE_SMPL, N_CH_CUE
+          N_MODE_BEATLOOP, N_MODE_SMPL, N_CH_CUE
      };
      for (size_t i = 0; i < sizeof(deck_notes)/sizeof(deck_notes[0]); i++) {
           midi_note(ch, deck_notes[i], 0x00);
@@ -1069,6 +1070,7 @@ static void flx6_clear_channel_leds(int ch, int pad_ch)
                midi_note(pad_ch, 16 + p, 0x00);
                midi_note(pad_ch, 32 + p, 0x00);
                midi_note(pad_ch, 48 + p, 0x00);
+               midi_note(pad_ch, 96 + p, 0x00);
           }
      }
 }
@@ -1255,6 +1257,42 @@ static void flx6_event(const struct snd_seq_event *ev)
           } else if (ch == CH_PADS2 || ch == CH_PADS2S || ch == CH_PADS4 || ch == CH_PADS4S) {
                int act_pad = (flx6_deck_layer[1] == CH_DECK2) ? CH_PADS2 : CH_PADS4;
                if (ch != act_pad && ch != act_pad + 1) return;
+          }
+
+          /* Pad mode tracking for custom SAMPLER mode */
+          if ((ch >= CH_DECK1 && ch <= CH_DECK4) && on) {
+               int side = (ch == CH_DECK1 || ch == CH_DECK3) ? 0 : 1;
+               if (note == N_MODE_SMPL) {
+                    g_sampler_mode[side] = 1;
+                    return;
+               }
+               if (note == N_MODE_HOT || note == N_MODE_PFX1 ||
+                   note == N_MODE_JUMP || note == N_MODE_BEATLOOP) {
+                    g_sampler_mode[side] = 0;
+               }
+          }
+
+          /* Custom SAMPLER pads: normal = play/retrigger/gate (48..55), +SHIFT = stop (48..55) */
+          if ((ch == CH_PADS1 || ch == CH_PADS2 || ch == CH_PADS3 || ch == CH_PADS4) &&
+              note >= 48 && note < 56) {
+               int slot = note - 48;
+               if (on) {
+                    g_sampler_trig[slot]++;
+                    klog("knobshim2: FLX6 SAMPLER press slot %d (trig=%u, loaded=0x%02x)\n",
+                         slot + 1, g_sampler_trig[slot], g_sampler_loaded_mask);
+               } else {
+                    g_sampler_rel[slot]++;
+               }
+               return;
+          }
+          if ((ch == CH_PADS1S || ch == CH_PADS2S || ch == CH_PADS3S || ch == CH_PADS4S) &&
+              note >= 48 && note < 56) {
+               if (on) {
+                    int slot = note - 48;
+                    g_sampler_stop[slot]++;
+                    klog("knobshim2: FLX6 SAMPLER stop slot %d\n", slot + 1);
+               }
+               return;
           }
 
           /* SHIFT + HEADPHONE CUE 1-4 (note 104 on ch 0..3): Switch Sound Color FX */
@@ -1643,8 +1681,16 @@ static void flx6_tick(void)
      flx6_update_bfx_channel_led();
      flx6_update_jog_ring();
 
-     /* Keep DeckState LED illuminated on active deck layers */
+     /* Keep DeckState & SAMPLER mode LED illuminated on active deck layers */
      static unsigned long long last_deckstate_ms = 0;
+     static int last_smpl_led[2] = { -1, -1 };
+     for (int side = 0; side < 2; side++) {
+          int want = g_sampler_mode[side] ? 1 : 0;
+          if (want != last_smpl_led[side]) {
+               last_smpl_led[side] = want;
+               midi_note(flx6_deck_layer[side], N_MODE_SMPL, want ? 0x7F : 0x00);
+          }
+     }
      unsigned long long now = shim_now_ms();
      if (now - last_deckstate_ms >= 500) {
           last_deckstate_ms = now;
@@ -1652,6 +1698,8 @@ static void flx6_tick(void)
           midi_note(CH_DECK3, N_DECK_STATE, (flx6_deck_layer[0] == CH_DECK3) ? 0x7F : 0x00);
           midi_note(CH_DECK2, N_DECK_STATE, (flx6_deck_layer[1] == CH_DECK2) ? 0x7F : 0x00);
           midi_note(CH_DECK4, N_DECK_STATE, (flx6_deck_layer[1] == CH_DECK4) ? 0x7F : 0x00);
+          midi_note(flx6_deck_layer[0], N_MODE_SMPL, g_sampler_mode[0] ? 0x7F : 0x00);
+          midi_note(flx6_deck_layer[1], N_MODE_SMPL, g_sampler_mode[1] ? 0x7F : 0x00);
      }
 }
 
@@ -1674,11 +1722,11 @@ static const struct led_notes flx6_leds = {
      .meter_ch_fn = flx6_get_meter_channel,
      .strip_ch_fn = flx6_get_strip_channel,
 
-     .n_mode = { 27, 30, 32, 34 },
+     .n_mode = { 27, 109, 30, 32 },
 
      .pad_ch = 7,              /* Deck 1 pads */
      .pad_ch2 = 9,             /* Deck 2 pads */
-     .n_pad_base = { 0, 16, 32, 48 },
+     .n_pad_base = { 0, 96, 16, 32 },
      .pad_enc = LED_ENC_NONE,
 
      .strip_ch_first = 0,      /* Ch 1..2 */

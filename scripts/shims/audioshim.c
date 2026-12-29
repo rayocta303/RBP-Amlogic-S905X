@@ -68,6 +68,7 @@
 #include <unistd.h>
 #include <fcntl.h>
 #include <errno.h>
+#include <math.h>
 #include <stdarg.h>
 #include <sys/mman.h>
 #include <sys/syscall.h>
@@ -96,6 +97,254 @@ __asm__(".symver dlclose, dlclose@GLIBC_2.4");
 #ifndef SYS_mmap2
 #define SYS_mmap2 __NR_mmap2
 #endif
+
+/* ---- 8-slot custom audio sampler (mixed into master output) ------------- */
+#define SAMPLER_MAX_FRAMES (44100U * 60U)
+enum {
+    SAMPLER_FLT_OFF = 0,
+    SAMPLER_FLT_LPF = 1,
+    SAMPLER_FLT_HPF = 2,
+    SAMPLER_FLT_BPF = 3
+};
+enum {
+    SAMPLER_MODE_ONESHOT = 0,
+    SAMPLER_MODE_GATE = 1,
+    SAMPLER_MODE_LOOP = 2
+};
+struct sampler_slot {
+    int16_t *pcm;           /* stereo 16-bit interleaved frames */
+    unsigned int frames;
+    unsigned int pos;
+    int playing;
+    float gain;
+    int play_mode;
+    unsigned int start_ms;
+    unsigned int start_frame;
+    int filter_type;
+    float cutoff_hz;
+    float q;
+    float b0, b1, b2, a1, a2;
+    float z1[2], z2[2];
+};
+static struct sampler_slot g_sampler_slots[SHMSTATE_SAMPLER_SLOTS];
+static unsigned int g_sampler_last_trig[SHMSTATE_SAMPLER_SLOTS];
+static unsigned int g_sampler_last_rel[SHMSTATE_SAMPLER_SLOTS];
+static unsigned int g_sampler_last_stop[SHMSTATE_SAMPLER_SLOTS];
+static int g_sampler_inited = 0;
+static unsigned int g_sampler_reload_tick = 0;
+
+static uint16_t wav_u16(const unsigned char *p)
+{
+    return (uint16_t)p[0] | ((uint16_t)p[1] << 8);
+}
+
+static uint32_t wav_u32(const unsigned char *p)
+{
+    return (uint32_t)p[0] | ((uint32_t)p[1] << 8) |
+           ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24);
+}
+
+static void sampler_free_slot(int s)
+{
+    free(g_sampler_slots[s].pcm);
+    g_sampler_slots[s].pcm = NULL;
+    g_sampler_slots[s].frames = 0;
+    g_sampler_slots[s].pos = 0;
+    g_sampler_slots[s].playing = 0;
+}
+
+static int sampler_load_wav(int s, const char *path)
+{
+    FILE *f = fopen(path, "rb");
+    unsigned char hdr[12];
+    uint16_t fmt = 0, ch = 0, bits = 0;
+    int have_fmt = 0;
+    if (!f) return 0;
+    if (fread(hdr, 1, 12, f) != 12 ||
+        memcmp(hdr, "RIFF", 4) != 0 || memcmp(hdr + 8, "WAVE", 4) != 0) {
+        fclose(f);
+        return 0;
+    }
+    for (;;) {
+        unsigned char chdr[8];
+        uint32_t csize;
+        if (fread(chdr, 1, 8, f) != 8) break;
+        csize = wav_u32(chdr + 4);
+        if (memcmp(chdr, "fmt ", 4) == 0 && csize >= 16) {
+            unsigned char fb[16];
+            if (fread(fb, 1, 16, f) != 16) break;
+            fmt = wav_u16(fb);
+            ch = wav_u16(fb + 2);
+            bits = wav_u16(fb + 14);
+            have_fmt = 1;
+            if (csize > 16) fseek(f, (long)(csize - 16), SEEK_CUR);
+        } else if (memcmp(chdr, "data", 4) == 0 && have_fmt) {
+            if (fmt != 1 || bits != 16 || (ch != 1 && ch != 2)) break;
+            unsigned int bpf = (unsigned int)ch * 2U;
+            unsigned int nframes = csize / bpf;
+            if (nframes > SAMPLER_MAX_FRAMES) nframes = SAMPLER_MAX_FRAMES;
+            if (nframes == 0) break;
+            int16_t *pcm = (int16_t *)malloc((size_t)nframes * 2U * sizeof(int16_t));
+            if (!pcm) break;
+            if (ch == 2) {
+                size_t got = fread(pcm, sizeof(int16_t) * 2U, nframes, f);
+                if (got == 0) { free(pcm); break; }
+                nframes = (unsigned int)got;
+            } else {
+                int16_t *tmp = (int16_t *)malloc((size_t)nframes * sizeof(int16_t));
+                if (!tmp) { free(pcm); break; }
+                size_t got = fread(tmp, sizeof(int16_t), nframes, f);
+                if (got == 0) { free(tmp); free(pcm); break; }
+                nframes = (unsigned int)got;
+                for (unsigned int i = 0; i < nframes; i++) {
+                    pcm[i * 2 + 0] = tmp[i];
+                    pcm[i * 2 + 1] = tmp[i];
+                }
+                free(tmp);
+            }
+            g_sampler_slots[s].pcm = pcm;
+            g_sampler_slots[s].frames = nframes;
+            g_sampler_slots[s].pos = 0;
+            g_sampler_slots[s].playing = 0;
+            fclose(f);
+            return 1;
+        } else {
+            if (fseek(f, (long)(csize + (csize & 1U)), SEEK_CUR) != 0) break;
+        }
+    }
+    fclose(f);
+    return 0;
+}
+
+static void alog(const char *fmt, ...);
+
+static void sampler_calc_biquad(struct sampler_slot *sl)
+{
+    sl->z1[0] = sl->z1[1] = 0.0f;
+    sl->z2[0] = sl->z2[1] = 0.0f;
+    if (sl->filter_type == SAMPLER_FLT_OFF) {
+        sl->b0 = 1.0f; sl->b1 = 0.0f; sl->b2 = 0.0f;
+        sl->a1 = 0.0f; sl->a2 = 0.0f;
+        return;
+    }
+    float fc = sl->cutoff_hz;
+    if (fc < 40.0f) fc = 40.0f;
+    if (fc > 19000.0f) fc = 19000.0f;
+    float q = sl->q;
+    if (q < 0.3f) q = 0.3f;
+    if (q > 8.0f) q = 8.0f;
+    float w0 = 2.0f * 3.14159265358979323846f * fc / 44100.0f;
+    float cs = cosf(w0);
+    float sn = sinf(w0);
+    float alpha = sn / (2.0f * q);
+    float b0 = 1.0f, b1 = 0.0f, b2 = 0.0f;
+    float a0 = 1.0f + alpha;
+    float a1 = -2.0f * cs;
+    float a2 = 1.0f - alpha;
+    if (sl->filter_type == SAMPLER_FLT_LPF) {
+        b0 = (1.0f - cs) * 0.5f;
+        b1 = 1.0f - cs;
+        b2 = (1.0f - cs) * 0.5f;
+    } else if (sl->filter_type == SAMPLER_FLT_HPF) {
+        b0 = (1.0f + cs) * 0.5f;
+        b1 = -(1.0f + cs);
+        b2 = (1.0f + cs) * 0.5f;
+    } else if (sl->filter_type == SAMPLER_FLT_BPF) {
+        b0 = alpha;
+        b1 = 0.0f;
+        b2 = -alpha;
+    }
+    sl->b0 = b0 / a0;
+    sl->b1 = b1 / a0;
+    sl->b2 = b2 / a0;
+    sl->a1 = a1 / a0;
+    sl->a2 = a2 / a0;
+}
+
+static void sampler_load_all(void)
+{
+    unsigned int lmask = 0;
+    for (int s = 0; s < SHMSTATE_SAMPLER_SLOTS; s++) {
+        sampler_free_slot(s);
+        g_sampler_slots[s].gain = 1.0f;
+        g_sampler_slots[s].play_mode = SAMPLER_MODE_ONESHOT;
+        g_sampler_slots[s].start_ms = 0;
+        g_sampler_slots[s].start_frame = 0;
+        g_sampler_slots[s].filter_type = SAMPLER_FLT_OFF;
+        g_sampler_slots[s].cutoff_hz = 1200.0f;
+        g_sampler_slots[s].q = 0.707f;
+        g_sampler_color[s] = 0x1E90FFU;
+    }
+    FILE *cf = fopen("/run/rblive4/sampler.conf", "r");
+    if (!cf) cf = fopen("/opt/rblive4/sampler.conf", "r");
+    if (cf) {
+        char line[128];
+        while (fgets(line, sizeof line, cf)) {
+            int idx = -1, n = 0;
+            char *eq = strchr(line, '=');
+            if (!eq) continue;
+            *eq = '\0';
+            char *val = eq + 1;
+            size_t vlen = strlen(val);
+            while (vlen > 0 && (val[vlen - 1] == '\n' || val[vlen - 1] == '\r' || val[vlen - 1] == ' '))
+                val[--vlen] = '\0';
+            if (sscanf(line, "slot%d_%n", &idx, &n) != 1 || n <= 0 ||
+                idx < 1 || idx > SHMSTATE_SAMPLER_SLOTS)
+                continue;
+            const char *k = line + n;
+            if (!strcmp(k, "gain")) {
+                float gv = strtof(val, NULL);
+                if (gv < 0.0f) gv = 0.0f;
+                if (gv > 3.0f) gv = 3.0f;
+                g_sampler_slots[idx - 1].gain = gv;
+            } else if (!strcmp(k, "mode")) {
+                if (!strcasecmp(val, "gate")) g_sampler_slots[idx - 1].play_mode = SAMPLER_MODE_GATE;
+                else if (!strcasecmp(val, "loop")) g_sampler_slots[idx - 1].play_mode = SAMPLER_MODE_LOOP;
+                else g_sampler_slots[idx - 1].play_mode = SAMPLER_MODE_ONESHOT;
+            } else if (!strcmp(k, "start_ms")) {
+                unsigned long uv = strtoul(val, NULL, 10);
+                if (uv > 60000UL) uv = 60000UL;
+                g_sampler_slots[idx - 1].start_ms = (unsigned int)uv;
+            } else if (!strcmp(k, "color")) {
+                if (val[0] == '#')
+                    g_sampler_color[idx - 1] = (unsigned int)strtoul(val + 1, NULL, 16) & 0xFFFFFFU;
+            } else if (!strcmp(k, "filter")) {
+                if (!strcasecmp(val, "lpf")) g_sampler_slots[idx - 1].filter_type = SAMPLER_FLT_LPF;
+                else if (!strcasecmp(val, "hpf")) g_sampler_slots[idx - 1].filter_type = SAMPLER_FLT_HPF;
+                else if (!strcasecmp(val, "bpf")) g_sampler_slots[idx - 1].filter_type = SAMPLER_FLT_BPF;
+                else g_sampler_slots[idx - 1].filter_type = SAMPLER_FLT_OFF;
+            } else if (!strcmp(k, "cutoff")) {
+                g_sampler_slots[idx - 1].cutoff_hz = strtof(val, NULL);
+            } else if (!strcmp(k, "q")) {
+                g_sampler_slots[idx - 1].q = strtof(val, NULL);
+            }
+        }
+        fclose(cf);
+    }
+    for (int s = 0; s < SHMSTATE_SAMPLER_SLOTS; s++) {
+        sampler_calc_biquad(&g_sampler_slots[s]);
+        char path[80];
+        int ok = 0;
+        snprintf(path, sizeof path, "/run/rblive4/samples/slot%d.wav", s + 1);
+        ok = sampler_load_wav(s, path);
+        if (!ok) {
+            snprintf(path, sizeof path, "/opt/rblive4/samples/slot%d.wav", s + 1);
+            ok = sampler_load_wav(s, path);
+        }
+        if (ok) {
+            unsigned int sf = (unsigned int)((uint64_t)g_sampler_slots[s].start_ms * 44100ULL / 1000ULL);
+            if (sf >= g_sampler_slots[s].frames) sf = 0;
+            g_sampler_slots[s].start_frame = sf;
+            lmask |= (1U << s);
+        }
+    }
+    g_sampler_loaded_mask = lmask;
+    g_sampler_playing_mask = 0;
+    alog("audioshim: sampler loaded mask=0x%02x gains=[%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f]\n",
+         lmask,
+         g_sampler_slots[0].gain, g_sampler_slots[1].gain, g_sampler_slots[2].gain, g_sampler_slots[3].gain,
+         g_sampler_slots[4].gain, g_sampler_slots[5].gain, g_sampler_slots[6].gain, g_sampler_slots[7].gain);
+}
 
 /* rbp's user_space_rtc_init() calls mmap(MAP_SHARED, fd=-1) after /dev/mem open
  * fails (we chmod 000 /dev/mem). That mmap returns MAP_FAILED and leaves a
@@ -3865,6 +4114,119 @@ static void pairs_tick(void)
 
 #define TAP_FULL_SCALE 8388607.0f   /* rbp's 24-bit full scale, the S24 container's */
 
+static inline int32_t s24_clamp(int64_t v)
+{
+    if (v > 8388607LL) return 8388607;
+    if (v < -8388608LL) return -8388608;
+    return (int32_t)v;
+}
+
+static void sampler_mix(unsigned long size, int external, float master_gain)
+{
+    if (!g_sampler_inited) {
+        g_sampler_inited = 1;
+        for (int s = 0; s < SHMSTATE_SAMPLER_SLOTS; s++) {
+            g_sampler_last_trig[s] = g_sampler_trig[s];
+            g_sampler_last_rel[s] = g_sampler_rel[s];
+            g_sampler_last_stop[s] = g_sampler_stop[s];
+        }
+        sampler_load_all();
+    } else if (++g_sampler_reload_tick >= 50) {
+        g_sampler_reload_tick = 0;
+        FILE *rf = fopen("/run/rblive4/sampler.reload", "r");
+        if (rf) {
+            fclose(rf);
+            unlink("/run/rblive4/sampler.reload");
+            sampler_load_all();
+        }
+    }
+
+    unsigned int pmask = 0;
+    for (int s = 0; s < SHMSTATE_SAMPLER_SLOTS; s++) {
+        unsigned int tr = g_sampler_trig[s];
+        unsigned int rl = g_sampler_rel[s];
+        unsigned int st = g_sampler_stop[s];
+        if (tr != g_sampler_last_trig[s]) {
+            g_sampler_last_trig[s] = tr;
+            if (g_sampler_slots[s].pcm && g_sampler_slots[s].frames > 0) {
+                if (g_sampler_slots[s].play_mode == SAMPLER_MODE_LOOP && g_sampler_slots[s].playing) {
+                    g_sampler_slots[s].playing = 0;
+                } else {
+                    g_sampler_slots[s].pos = g_sampler_slots[s].start_frame;
+                    g_sampler_slots[s].playing = 1;
+                    g_sampler_slots[s].z1[0] = g_sampler_slots[s].z1[1] = 0.0f;
+                    g_sampler_slots[s].z2[0] = g_sampler_slots[s].z2[1] = 0.0f;
+                }
+            }
+        }
+        if (rl != g_sampler_last_rel[s]) {
+            g_sampler_last_rel[s] = rl;
+            if (g_sampler_slots[s].play_mode == SAMPLER_MODE_GATE) {
+                g_sampler_slots[s].playing = 0;
+            }
+        }
+        if (st != g_sampler_last_stop[s]) {
+            g_sampler_last_stop[s] = st;
+            g_sampler_slots[s].playing = 0;
+        }
+        if (g_sampler_slots[s].playing)
+            pmask |= (1U << s);
+    }
+    g_sampler_playing_mask = pmask;
+
+    if (!pmask || external || !pair_mapped(&g_cfg.master))
+        return;
+
+    for (unsigned long i = 0; i < size; i++) {
+        int64_t ml = 0, mr = 0;
+        for (int s = 0; s < SHMSTATE_SAMPLER_SLOTS; s++) {
+            struct sampler_slot *sl = &g_sampler_slots[s];
+            if (!sl->playing || !sl->pcm) continue;
+            if (sl->pos >= sl->frames) {
+                sl->playing = 0;
+                continue;
+            }
+            float eff_g = (sl->gain <= 1.0f) ? (sl->gain * sl->gain) : sl->gain;
+            float sg = eff_g * master_gain;
+            float fl = (float)((int32_t)sl->pcm[sl->pos * 2 + 0] << 8);
+            float fr = (float)((int32_t)sl->pcm[sl->pos * 2 + 1] << 8);
+            if (sl->filter_type != SAMPLER_FLT_OFF) {
+                float yl = sl->b0 * fl + sl->z1[0];
+                sl->z1[0] = sl->b1 * fl - sl->a1 * yl + sl->z2[0];
+                sl->z2[0] = sl->b2 * fl - sl->a2 * yl;
+                fl = yl;
+                float yr = sl->b0 * fr + sl->z1[1];
+                sl->z1[1] = sl->b1 * fr - sl->a1 * yr + sl->z2[1];
+                sl->z2[1] = sl->b2 * fr - sl->a2 * yr;
+                fr = yr;
+            }
+            ml += (int64_t)(fl * sg);
+            mr += (int64_t)(fr * sg);
+            sl->pos++;
+            if (sl->pos >= sl->frames) {
+                if (sl->play_mode == SAMPLER_MODE_LOOP)
+                    sl->pos = sl->start_frame;
+                else
+                    sl->playing = 0;
+            }
+        }
+        if (ml || mr) {
+            int idx_l = (int)i * (int)g_out_channels + g_cfg.master.a;
+            int idx_r = (int)i * (int)g_out_channels + g_cfg.master.b;
+            g_out[idx_l] = s24_clamp((int64_t)g_out[idx_l] + ml);
+            g_out[idx_r] = s24_clamp((int64_t)g_out[idx_r] + mr);
+            if (pair_mapped(&g_cfg.monitor)) {
+                int mon_l = (int)i * (int)g_out_channels + g_cfg.monitor.a;
+                int mon_r = (int)i * (int)g_out_channels + g_cfg.monitor.b;
+                g_out[mon_l] = s24_clamp((int64_t)g_out[mon_l] + ml);
+                g_out[mon_r] = s24_clamp((int64_t)g_out[mon_r] + mr);
+            }
+            g_mirror_out[i * 2 + 0] = mirror_saturate((int32_t)s24_clamp((int64_t)g_mirror_out[i * 2 + 0] + ml));
+            g_mirror_out[i * 2 + 1] = mirror_saturate((int32_t)s24_clamp((int64_t)g_mirror_out[i * 2 + 1] + mr));
+        }
+    }
+}
+
 static int32_t tap_to_s24(float f)
 {
     float v = f * TAP_FULL_SCALE;
@@ -4025,6 +4387,7 @@ static snd_pcm_sframes_t flush_master(const int32_t *src, snd_pcm_uframes_t size
         g_mirror_out[i * 2 + 1] = mirror_saturate((int32_t)(or_ * mirror_gain));
     }
     g_startup_frames_done += size;
+    sampler_mix((unsigned long)size, external, master_gain);
 
     /* The staged secondary streams. Their block sizes are rbp's business, and a
      * mismatch is truncated rather than hidden — see the note on struct stage. */

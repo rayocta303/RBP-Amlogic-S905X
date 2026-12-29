@@ -47,3 +47,11 @@ volatile int g_split_cue = 0;
  * converts them to meter messages; a controller with no meters just ignores
  * them. */
 volatile int g_vu_peak[2] = { 0, 0 };
+
+volatile unsigned int g_sampler_trig[SHMSTATE_SAMPLER_SLOTS] = { 0 };
+volatile unsigned int g_sampler_rel[SHMSTATE_SAMPLER_SLOTS] = { 0 };
+volatile unsigned int g_sampler_stop[SHMSTATE_SAMPLER_SLOTS] = { 0 };
+volatile unsigned int g_sampler_loaded_mask = 0;
+volatile unsigned int g_sampler_playing_mask = 0;
+volatile unsigned int g_sampler_color[SHMSTATE_SAMPLER_SLOTS] = { 0 };
+volatile int          g_sampler_mode[2] = { 0, 0 };

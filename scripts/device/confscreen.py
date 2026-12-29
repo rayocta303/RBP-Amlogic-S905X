@@ -28,14 +28,21 @@ testable anywhere: `test_confscreen.py` runs this as a real subprocess against f
 fake sysfs, a fake systemctl and a fake rbp.log, and asserts on what the page says.
 """
 
+import audioop
+import email.parser
 import html
+import io
+import json
 import os
+import shutil
 import socket
+import struct
 import subprocess
 import sys
 import secrets
 import time
 import urllib.parse
+import wave
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 # The editor for rb.local.conf, imported from beside this file rather than reimplemented.
@@ -69,6 +76,9 @@ VCGENCMD = os.environ.get("RB_VCGENCMD", "vcgencmd")
 NMCLI = os.environ.get("RB_NMCLI", "nmcli")
 HOTSPOT_CON = os.environ.get("RB_HOTSPOT_CON", "FLX-Hotspot")
 HOSTNAME_FILE = os.environ.get("RB_HOSTNAME_FILE", "/etc/hostname")
+SAMPLER_DIR = os.environ.get("RB_SAMPLER_DIR", os.path.join(DEPLOY_ROOT, "samples"))
+SAMPLER_CONF = os.environ.get("RB_SAMPLER_CONF", os.path.join(DEPLOY_ROOT, "sampler.conf"))
+SAMPLER_RELOAD = os.environ.get("RB_SAMPLER_RELOAD", os.path.join(RUN_DIR, "sampler.reload"))
 
 PORT = int(os.environ.get("RB_CONF_HTTP_PORT", "80"))
 BIND = os.environ.get("RB_CONF_BIND", "0.0.0.0")
@@ -1385,6 +1395,339 @@ def render_network(a, auth):
     a("</section>")
 
 
+def sampler_read_conf():
+    slots = {
+        i: {
+            "name": "", "gain": 1.0, "mode": "oneshot", "start_ms": 0,
+            "color": "#1e90ff", "filter": "off", "cutoff": 1200, "q": 0.71,
+        }
+        for i in range(1, 9)
+    }
+    try:
+        with open(SAMPLER_CONF, "r", encoding="utf-8", errors="replace") as f:
+            for line in f:
+                line = line.strip()
+                if "=" not in line or line.startswith("#"):
+                    continue
+                k, v = line.split("=", 1)
+                for i in range(1, 9):
+                    if k == "slot%d_name" % i:
+                        slots[i]["name"] = v.strip()
+                    elif k == "slot%d_gain" % i:
+                        try:
+                            slots[i]["gain"] = max(0.0, min(3.0, float(v.strip())))
+                        except ValueError:
+                            pass
+                    elif k == "slot%d_mode" % i:
+                        val = v.strip().lower()
+                        if val in ("oneshot", "gate", "loop"):
+                            slots[i]["mode"] = val
+                    elif k == "slot%d_start_ms" % i:
+                        try:
+                            slots[i]["start_ms"] = max(0, min(60000, int(float(v.strip()))))
+                        except ValueError:
+                            pass
+                    elif k == "slot%d_color" % i:
+                        val = v.strip()
+                        if len(val) == 7 and val.startswith("#"):
+                            slots[i]["color"] = val
+                    elif k == "slot%d_filter" % i:
+                        val = v.strip().lower()
+                        if val in ("off", "lpf", "hpf", "bpf"):
+                            slots[i]["filter"] = val
+                    elif k == "slot%d_cutoff" % i:
+                        try:
+                            slots[i]["cutoff"] = max(40, min(19000, int(float(v.strip()))))
+                        except ValueError:
+                            pass
+                    elif k == "slot%d_q" % i:
+                        try:
+                            slots[i]["q"] = max(0.3, min(8.0, float(v.strip())))
+                        except ValueError:
+                            pass
+    except OSError:
+        pass
+    return slots
+
+
+def sampler_write_conf(slots):
+    os.makedirs(os.path.dirname(SAMPLER_CONF) or ".", exist_ok=True)
+    lines = []
+    for i in range(1, 9):
+        lines.append("slot%d_name=%s\n" % (i, slots[i]["name"].replace("\n", " ")))
+        lines.append("slot%d_gain=%.2f\n" % (i, slots[i]["gain"]))
+        lines.append("slot%d_mode=%s\n" % (i, slots[i]["mode"]))
+        lines.append("slot%d_start_ms=%d\n" % (i, slots[i]["start_ms"]))
+        lines.append("slot%d_color=%s\n" % (i, slots[i]["color"]))
+        lines.append("slot%d_filter=%s\n" % (i, slots[i]["filter"]))
+        lines.append("slot%d_cutoff=%d\n" % (i, slots[i]["cutoff"]))
+        lines.append("slot%d_q=%.2f\n" % (i, slots[i]["q"]))
+    with open(SAMPLER_CONF, "w", encoding="utf-8") as f:
+        f.writelines(lines)
+    try:
+        run_conf = os.path.join(RUN_DIR, "sampler.conf")
+        if os.path.abspath(run_conf) != os.path.abspath(SAMPLER_CONF):
+            os.makedirs(RUN_DIR, exist_ok=True)
+            shutil.copy2(SAMPLER_CONF, run_conf)
+    except OSError:
+        pass
+    try:
+        os.makedirs(os.path.dirname(SAMPLER_RELOAD) or ".", exist_ok=True)
+        with open(SAMPLER_RELOAD, "w") as rf:
+            rf.write("1\n")
+    except OSError:
+        pass
+
+
+def _normalize_wav_bytes(raw_wav, dst_path):
+    with wave.open(io.BytesIO(raw_wav), "rb") as w:
+        ch = w.getnchannels()
+        sw = w.getsampwidth()
+        sr = w.getframerate()
+        frames = w.readframes(w.getnframes())
+    if sw != 2:
+        frames = audioop.lin2lin(frames, sw, 2)
+    if ch == 1:
+        frames = audioop.tostereo(frames, 2, 1.0, 1.0)
+    elif ch > 2:
+        out = bytearray()
+        step = ch * 2
+        for off in range(0, len(frames) - step + 1, step):
+            out.extend(frames[off:off + 4])
+        frames = bytes(out)
+    if sr != 44100:
+        frames, _ = audioop.ratecv(frames, 2, 2, sr, 44100, None)
+    with wave.open(dst_path, "wb") as wo:
+        wo.setnchannels(2)
+        wo.setsampwidth(2)
+        wo.setframerate(44100)
+        wo.writeframes(frames)
+
+
+def _convert_audio_to_wav(raw_bytes, dst_path, filename=""):
+    """Convert uploaded WAV/MP3 (via mpg123 or ffmpeg) to 44.1kHz 16-bit stereo WAV."""
+    os.makedirs(os.path.dirname(dst_path), exist_ok=True)
+    try:
+        _normalize_wav_bytes(raw_bytes, dst_path)
+        return True, ""
+    except Exception as wav_err:
+        ext = os.path.splitext(filename or "")[1].lower()
+        is_mp3 = (ext == ".mp3") or raw_bytes[:3] == b"ID3" or (len(raw_bytes) > 2 and raw_bytes[0] == 0xFF and (raw_bytes[1] & 0xE0) == 0xE0)
+        if is_mp3 and shutil.which("mpg123"):
+            tmp_in = dst_path + ".mp3"
+            tmp_out = dst_path + ".dec.wav"
+            try:
+                with open(tmp_in, "wb") as tf:
+                    tf.write(raw_bytes)
+                r = subprocess.run(["mpg123", "-q", "-w", tmp_out, tmp_in], capture_output=True, text=True, timeout=30)
+                if r.returncode == 0 and os.path.isfile(tmp_out):
+                    with open(tmp_out, "rb") as wf:
+                        _normalize_wav_bytes(wf.read(), dst_path)
+                    return True, ""
+            except Exception as e:
+                return False, "mpg123 error: %s" % e
+            finally:
+                for p in (tmp_in, tmp_out):
+                    try:
+                        if os.path.isfile(p):
+                            os.remove(p)
+                    except OSError:
+                        pass
+        if shutil.which("ffmpeg"):
+            tmp_in = dst_path + (ext or ".in")
+            try:
+                with open(tmp_in, "wb") as tf:
+                    tf.write(raw_bytes)
+                r = subprocess.run(
+                    ["ffmpeg", "-y", "-i", tmp_in, "-ar", "44100", "-ac", "2", "-sample_fmt", "s16", dst_path],
+                    capture_output=True, text=True, timeout=30
+                )
+                if r.returncode == 0:
+                    return True, ""
+                return False, r.stderr.splitlines()[-1] if r.stderr else "ffmpeg failed"
+            finally:
+                try:
+                    os.remove(tmp_in)
+                except OSError:
+                    pass
+        return False, "Format tidak didukung (install mpg123/ffmpeg atau pakai WAV): %s" % wav_err
+
+
+def _sampler_peaks(slot, bars=120):
+    wav_path = os.path.join(SAMPLER_DIR, "slot%d.wav" % slot)
+    if not os.path.isfile(wav_path):
+        return {"duration_ms": 0, "peaks": []}
+    try:
+        with wave.open(wav_path, "rb") as w:
+            sr = w.getframerate() or 44100
+            ch = w.getnchannels() or 2
+            nframes = w.getnframes()
+            data = w.readframes(nframes)
+        dur_ms = int(round(nframes * 1000.0 / sr))
+        total_samples = len(data) // 2
+        if total_samples == 0 or nframes == 0:
+            return {"duration_ms": dur_ms, "peaks": []}
+        step_frames = max(1, nframes // bars)
+        peaks = []
+        for b in range(bars):
+            f0 = b * step_frames
+            if f0 >= nframes:
+                peaks.append(0)
+                continue
+            f1 = min(nframes, f0 + step_frames)
+            stride = max(1, (f1 - f0) // 24)
+            mx = 0
+            for f in range(f0, f1, stride):
+                off = f * ch * 2
+                if off + 2 <= len(data):
+                    v = abs(struct.unpack_from("<h", data, off)[0])
+                    if v > mx:
+                        mx = v
+            peaks.append(min(100, int(mx * 100 / 32767)))
+        return {"duration_ms": dur_ms, "peaks": peaks}
+    except Exception:
+        return {"duration_ms": 0, "peaks": []}
+
+
+def render_sampler(a, auth):
+    slots = sampler_read_conf()
+    a('<section id=sampler>')
+    a("<h2>sampler (pads 1 &ndash; 8)</h2>")
+    a('<div class=note>Klik atau drag pada waveform untuk mengatur <b>Start Point</b>. Mendukung file <b>WAV</b> dan <b>MP3</b>.</div>')
+    a('<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(340px,1fr));gap:10px">')
+    for i in range(1, 9):
+        wav_path = os.path.join(SAMPLER_DIR, "slot%d.wav" % i)
+        has_file = os.path.isfile(wav_path)
+        size_kb = (os.path.getsize(wav_path) // 1024) if has_file else 0
+        lbl = slots[i]["name"] or ("Pad %d" % i)
+        gain_pct = int(round(slots[i]["gain"] * 100))
+        pmode = slots[i]["mode"]
+        mode_opts = "".join(
+            '<option value="%s"%s>%s</option>'
+            % (mv, " selected" if pmode == mv else "", m_lbl)
+            for mv, m_lbl in (("oneshot", "One-Shot"), ("gate", "Gate"), ("loop", "Loop"))
+        )
+        flt = slots[i]["filter"]
+        flt_opts = "".join(
+            '<option value="%s"%s>%s</option>'
+            % (fv, " selected" if flt == fv else "", fl_lbl)
+            for fv, fl_lbl in (("off", "Filter: Off"), ("lpf", "LPF"), ("hpf", "HPF"), ("bpf", "BPF"))
+        )
+        col = slots[i]["color"]
+        a('<div style="border:1px solid #2a3342;border-left:5px solid %s;border-radius:8px;padding:10px;background:#141922">'
+          % esc(col))
+        a('<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px">'
+          '<b>Pad %d &mdash; %s</b><span class=dim>%s</span></div>'
+          % (i, esc(lbl), ("%d KB" % size_kb) if has_file else "empty"))
+        if has_file:
+            a('<div style="margin-bottom:6px">'
+              '<canvas class="smpl-wf" data-slot="%d" data-color="%s" width="320" height="44" '
+              'style="width:100%%;height:44px;background:#0b0e14;border:1px solid #2a3342;border-radius:4px;cursor:ew-resize;display:block"></canvas>'
+              '</div>' % (i, esc(col)))
+        if auth["writes"]:
+            a('<form method=post action=/sampler/upload enctype="multipart/form-data" '
+              'style="display:flex;flex-direction:column;gap:6px">'
+              '<input type=hidden name=slot value="%d">'
+              '<div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">'
+              '<input name=color type=color value="%s" title="Color" style="width:30px;height:26px;padding:0;border:0">'
+              '<input name=name type=text value="%s" placeholder="Label" style="flex:1;min-width:90px">'
+              '<select name=mode title="Mode">%s</select>'
+              '</div>'
+              '<div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">'
+              '<label class=dim>Start:</label>'
+              '<input id=smpl_start_%d class=smpl-start data-slot="%d" name=start_ms type=number min=0 max=60000 value="%d" style="width:68px">ms'
+              '<label class=dim>Gain:</label>'
+              '<input id=smpl_gain_%d name=gain type=number min=0 max=300 value="%d" style="width:56px">%%'
+              '</div>'
+              '<div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">'
+              '<select name=filter>%s</select>'
+              '<input name=cutoff type=number min=40 max=19000 value="%d" style="width:66px">Hz'
+              '<input name=q type=number step=0.01 min=0.30 max=8.00 value="%.2f" style="width:56px">Q'
+              '</div>'
+              '<div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">'
+              '<input name=file type=file accept=".wav,.mp3,audio/*" style="flex:1;min-width:140px">'
+              '%s'
+              '<button type=submit>Save</button>'
+              '</div></form>'
+              % (i, esc(col), esc(slots[i]["name"]), mode_opts,
+                 i, i, slots[i]["start_ms"], i, gain_pct,
+                 flt_opts, slots[i]["cutoff"], slots[i]["q"],
+                 ('<button type=button class=smpl-play data-slot="%d">Preview</button>' % i) if has_file else ""))
+            if has_file:
+                a('<form method=post action=/sampler/clear style="margin-top:4px">'
+                  '<input type=hidden name=slot value="%d">'
+                  '<button type=submit>Clear Slot</button></form>' % i)
+        a("</div>")
+    a("</div>")
+    a("""<script>
+(function(){
+  var cache={}, audio=null;
+  function draw(cv){
+    var s=cv.dataset.slot, st=cache[s];
+    if(!st) return;
+    var ctx=cv.getContext('2d'), w=cv.width, h=cv.height;
+    ctx.clearRect(0,0,w,h);
+    var col=cv.dataset.color||'#1e90ff', p=st.peaks||[];
+    ctx.fillStyle='#334155';
+    for(var i=0;i<p.length;i++){
+      var bh=Math.max(2,(p[i]/100)*(h-6));
+      var x=Math.floor(i*w/p.length), bw=Math.max(1,Math.floor(w/p.length)-1);
+      ctx.fillRect(x,(h-bh)/2,bw,bh);
+    }
+    var inp=document.getElementById('smpl_start_'+s);
+    var ms=inp?(parseFloat(inp.value)||0):0;
+    var dur=st.duration_ms||1;
+    var sx=Math.max(0,Math.min(w-2,(ms/dur)*w));
+    ctx.fillStyle=col;
+    ctx.globalAlpha=0.22;
+    ctx.fillRect(0,0,sx,h);
+    ctx.globalAlpha=1;
+    ctx.fillStyle='#f59e0b';
+    ctx.fillRect(sx,0,2,h);
+  }
+  function setFromEv(cv,ev){
+    var s=cv.dataset.slot, st=cache[s];
+    if(!st||!st.duration_ms) return;
+    var r=cv.getBoundingClientRect();
+    var frac=Math.max(0,Math.min(1,(ev.clientX-r.left)/Math.max(1,r.width)));
+    var inp=document.getElementById('smpl_start_'+s);
+    if(inp){ inp.value=Math.round(frac*st.duration_ms); }
+    draw(cv);
+  }
+  document.querySelectorAll('.smpl-wf').forEach(function(cv){
+    var s=cv.dataset.slot, dragging=false;
+    fetch('/sampler/peaks?slot='+s).then(function(r){return r.json();}).then(function(d){
+      cache[s]=d; draw(cv);
+    }).catch(function(){});
+    cv.addEventListener('pointerdown',function(e){dragging=true;cv.setPointerCapture(e.pointerId);setFromEv(cv,e);});
+    cv.addEventListener('pointermove',function(e){if(dragging)setFromEv(cv,e);});
+    cv.addEventListener('pointerup',function(e){dragging=false;});
+    var inp=document.getElementById('smpl_start_'+s);
+    if(inp) inp.addEventListener('input',function(){draw(cv);});
+  });
+  document.querySelectorAll('.smpl-play').forEach(function(btn){
+    btn.addEventListener('click',function(){
+      var s=btn.dataset.slot;
+      var inp=document.getElementById('smpl_start_'+s);
+      var g_inp=document.getElementById('smpl_gain_'+s);
+      var msv=inp?parseFloat(inp.value):0;
+      var gpv=g_inp?parseFloat(g_inp.value):100;
+      var ms=isNaN(msv)?0:msv;
+      var gp=isNaN(gpv)?100:gpv;
+      if(audio){audio.pause();audio=null;}
+      audio=new Audio('/sampler/wav?slot='+s+'&t='+Date.now());
+      audio.volume=Math.max(0,Math.min(1,gp/100));
+      audio.addEventListener('loadedmetadata',function(){
+        try{audio.currentTime=ms/1000;}catch(e){}
+        audio.play();
+      });
+    });
+  });
+})();
+</script>""")
+    a("</section>")
+
+
 def render(conf, pid, frames, rate, facts, services, switches, depth, req_host="", auth=None,
            data_only=False):
     """The whole page, or -- with `data_only` -- just the two halves the poll re-reads.
@@ -1424,6 +1767,7 @@ def render(conf, pid, frames, rate, facts, services, switches, depth, req_host="
                               ("viewer", "viewer settings"),
                               ("vncsettings", "vnc settings"),
                               ("rbpsettings", "rbp settings"),
+                              ("sampler", "sampler"),
                               ("network", "network")):
             a('<a href="#%s">%s</a>' % (anchor, esc(label)))
         a("</nav><main id=main>")
@@ -1792,6 +2136,7 @@ def render(conf, pid, frames, rate, facts, services, switches, depth, req_host="
     a("</div>")                      # end of the second live half
 
     if not data_only:
+        render_sampler(a, auth)
         render_network(a, auth)
         a("</main></div>")           # close #main and #layout
         # NO FOOTER. It held a pointer to the doc, and a pointer the page does not need: the
@@ -1888,8 +2233,38 @@ class Handler(BaseHTTPRequestHandler):
             self._send(200, self.data())
         elif path == "/healthz":
             self._send(200, "ok\n", "text/plain; charset=utf-8")
+        elif path == "/sampler/peaks":
+            qs = urllib.parse.parse_qs(self.path.split("?", 1)[1] if "?" in self.path else "")
+            try:
+                slot = int(qs.get("slot", ["0"])[0])
+            except ValueError:
+                slot = 0
+            if slot < 1 or slot > 8:
+                self._send(400, "{}", "application/json")
+            else:
+                self._send(200, json.dumps(_sampler_peaks(slot)), "application/json")
+        elif path == "/sampler/wav":
+            qs = urllib.parse.parse_qs(self.path.split("?", 1)[1] if "?" in self.path else "")
+            try:
+                slot = int(qs.get("slot", ["0"])[0])
+            except ValueError:
+                slot = 0
+            wp = os.path.join(SAMPLER_DIR, "slot%d.wav" % slot) if 1 <= slot <= 8 else ""
+            if not wp or not os.path.isfile(wp):
+                self._send(404, "not found", "text/plain")
+            else:
+                with open(wp, "rb") as wf:
+                    raw_w = wf.read()
+                self.send_response(200)
+                self.send_header("Content-Type", "audio/wav")
+                self.send_header("Content-Length", str(len(raw_w)))
+                self.send_header("Cache-Control", "no-store")
+                self.send_header("Connection", "close")
+                self.end_headers()
+                self.wfile.write(raw_w)
         elif path in ("/share", "/mode", "/input", "/preview", "/switch", "/restart", "/service",
-                      "/boot", "/set", "/wifi/scan", "/wifi/connect", "/wifi/hotspot", "/wifi/forget"):
+                      "/boot", "/set", "/wifi/scan", "/wifi/connect", "/wifi/hotspot", "/wifi/forget",
+                      "/sampler/upload", "/sampler/clear"):
             # A state change is never a GET. Refused as a METHOD here, so that no handler
             # can later be got wrong into acting on one -- which is the bug the viewer's
             # own page has, where /session, /input and /mode are state-changing GETs.
@@ -1904,6 +2279,9 @@ class Handler(BaseHTTPRequestHandler):
         if not self._same_origin():
             self._send(403, self._msg("refused",
                                       "That request did not come from this page."))
+            return
+        if path == "/sampler/upload":
+            self._sampler_upload()
             return
         form = self._form()
         if path == "/share":
@@ -1932,6 +2310,8 @@ class Handler(BaseHTTPRequestHandler):
             self._wifi_hotspot()
         elif path == "/wifi/forget":
             self._wifi_forget(form)
+        elif path == "/sampler/clear":
+            self._sampler_clear(form)
         else:
             self._send(404, self._msg("no such page here",
                                       'Try <a href="/">/</a> instead.'))
@@ -2140,6 +2520,112 @@ class Handler(BaseHTTPRequestHandler):
         ok, out, err = _nmcli("con", "delete", name, timeout=10)
         set_flash(("wifi: forgot %s" % name) if ok else ("FAILED: " + (err or out or "delete failed")))
         self._redirect("/#network")
+
+    def _sampler_upload(self):
+        ctype = self.headers.get("Content-Type", "")
+        try:
+            n = int(self.headers.get("Content-Length") or 0)
+        except ValueError:
+            n = 0
+        if n <= 0 or n > 16 * 1024 * 1024 or "multipart/form-data" not in ctype:
+            self._send(400, self._msg("bad request", "Invalid upload size or content type."))
+            return
+        raw = self.rfile.read(n)
+        hdr_bytes = ("Content-Type: %s\r\nMIME-Version: 1.0\r\n\r\n" % ctype).encode("utf-8", "replace")
+        msg = email.parser.BytesParser().parsebytes(hdr_bytes + raw)
+        fields = {}
+        file_bytes = b""
+        file_name = ""
+        for part in msg.walk():
+            cd = part.get("Content-Disposition", "")
+            if "form-data" not in cd:
+                continue
+            pname = part.get_param("name", header="Content-Disposition")
+            if not pname:
+                continue
+            payload = part.get_payload(decode=True) or b""
+            if pname == "file":
+                file_bytes = payload
+                file_name = part.get_filename() or ""
+            else:
+                fields[pname] = payload.decode("utf-8", "replace")
+        try:
+            slot = int(fields.get("slot", "0"))
+        except ValueError:
+            slot = 0
+        if slot < 1 or slot > 8:
+            self._send(400, self._msg("bad request", "slot must be 1..8"))
+            return
+        slots = sampler_read_conf()
+        name = fields.get("name", "").strip()
+        if not name and file_name:
+            name = os.path.splitext(os.path.basename(file_name))[0]
+        if name:
+            slots[slot]["name"] = name
+        try:
+            gain_pct = float(fields.get("gain", "100"))
+            slots[slot]["gain"] = max(0.0, min(3.0, gain_pct / 100.0))
+        except ValueError:
+            pass
+        pmode = fields.get("mode", "").strip().lower()
+        if pmode in ("oneshot", "gate", "loop"):
+            slots[slot]["mode"] = pmode
+        try:
+            slots[slot]["start_ms"] = max(0, min(60000, int(float(fields.get("start_ms", "0")))))
+        except ValueError:
+            pass
+        col = fields.get("color", "").strip()
+        if len(col) == 7 and col.startswith("#"):
+            slots[slot]["color"] = col
+        flt = fields.get("filter", "").strip().lower()
+        if flt in ("off", "lpf", "hpf", "bpf"):
+            slots[slot]["filter"] = flt
+        try:
+            slots[slot]["cutoff"] = max(40, min(19000, int(float(fields.get("cutoff", "1200")))))
+        except ValueError:
+            pass
+        try:
+            slots[slot]["q"] = max(0.3, min(8.0, float(fields.get("q", "0.71"))))
+        except ValueError:
+            pass
+        if file_bytes:
+            dst = os.path.join(SAMPLER_DIR, "slot%d.wav" % slot)
+            ok, err = _convert_audio_to_wav(file_bytes, dst, file_name)
+            if not ok:
+                set_flash("FAILED: sampler pad %d: %s" % (slot, err))
+                self._redirect("/#sampler")
+                return
+            try:
+                run_samples = os.path.join(RUN_DIR, "samples")
+                os.makedirs(run_samples, exist_ok=True)
+                shutil.copy2(dst, os.path.join(run_samples, "slot%d.wav" % slot))
+            except OSError:
+                pass
+        sampler_write_conf(slots)
+        set_flash("sampler: pad %d saved" % slot)
+        self._redirect("/#sampler")
+
+    def _sampler_clear(self, form):
+        try:
+            slot = int(form.get("slot", "0"))
+        except ValueError:
+            slot = 0
+        if slot < 1 or slot > 8:
+            self._send(400, self._msg("bad request", "slot must be 1..8"))
+            return
+        wav_path = os.path.join(SAMPLER_DIR, "slot%d.wav" % slot)
+        run_wav = os.path.join(RUN_DIR, "samples", "slot%d.wav" % slot)
+        for wp in (wav_path, run_wav):
+            try:
+                if os.path.isfile(wp):
+                    os.remove(wp)
+            except OSError:
+                pass
+        slots = sampler_read_conf()
+        slots[slot]["name"] = ""
+        sampler_write_conf(slots)
+        set_flash("sampler: pad %d cleared" % slot)
+        self._redirect("/#sampler")
 
     def _set(self, form):
         """Save ONE setting, through confedit -- which validates it by type, locks the file,
