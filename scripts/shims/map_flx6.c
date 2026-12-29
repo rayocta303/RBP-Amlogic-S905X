@@ -549,28 +549,10 @@ static float flx6_shape_fader(float fval)
      if (fval <= 0.0f) return 0.0f;
      if (fval >= 1.0f) return 1.0f;
      if (g_fader_curve == 0)
-          return powf(fval, 3.5f);   /* Exponential: very quiet at bottom/mid, smooth swell at top */
+          return fval * fval * fval; /* Exponential (x^3) */
      if (g_fader_curve == 2)
-          return powf(fval, 0.22f);  /* Fast: sharp cut-in */
-     return fval;                    /* Linear */
-}
-
-static void flx6_apply_channel_fader(int side, int v10)
-{
-     if (side < 0 || side > 1) return;
-     int sch = side + 1;
-     float raw = (float)v10 / 1023.0f;
-     float shaped = flx6_shape_fader(raw);
-     int sv = (int)(shaped * 1023.0f + 0.5f);
-     if (sv < 0) sv = 0;
-     if (sv > 1023) sv = 1023;
-     g_fader[sch] = sv;
-     g_fader_seen[sch] = 1;
-     me_set_channel_fader(side, shaped);
-     send_rx_key_f(K_FADER, OP_VALUE, sch, sv, shaped);
-     if (verbose)
-          klog("knobshim2: fader side=%d curve=%d raw=%d shaped=%.3f me=%.3f\n",
-               side, g_fader_curve, v10, (double)shaped, (double)me_get_channel_fader(side));
+          return sqrtf(fval);        /* Fast (sqrt(x)) */
+     return fval;                    /* Linear (x) */
 }
 
 static void flx6_sync_crossfader(void)
@@ -662,7 +644,7 @@ static void flx6_sync_fader_curve(void)
           fclose(fc);
      }
 
-     /* Keep MixerEngine on its most linear table (0) and shape curve in software via flx6_shape_fader(). */
+     /* Keep MixerEngine on table 0 and shape fader position directly when fader moves. */
      if (last_ui_curve < 0) {
           last_ui_curve = cur_ui;
           me_set_channel_fader_curve(0, 0);
@@ -673,8 +655,6 @@ static void flx6_sync_fader_curve(void)
                if (file_cv != cur_ui)
                     rbp_set_util_ch_fader_curve(file_cv);
                last_ui_curve = file_cv;
-               flx6_apply_channel_fader(0, flx6_knobs.fader[flx6_deck_layer[0]]);
-               flx6_apply_channel_fader(1, flx6_knobs.fader[flx6_deck_layer[1]]);
                klog("knobshim2: channel fader curve seeded from file -> %d\n", file_cv);
           } else {
                last_file_curve = cur_ui;
@@ -685,33 +665,23 @@ static void flx6_sync_fader_curve(void)
           return;
      }
 
-     /* 1. Web Config changed the file -> push to rbp UI and re-apply faders */
+     /* 1. Web Config changed the file -> update g_fader_curve and rbp UI */
      if (file_cv >= 0 && file_cv != last_file_curve) {
           last_file_curve = file_cv;
           last_ui_curve = file_cv;
           g_fader_curve = file_cv;
           if (file_cv != cur_ui)
                rbp_set_util_ch_fader_curve(file_cv);
-          me_set_channel_fader_curve(0, 0);
-          me_set_channel_fader_curve(1, 0);
-          flx6_apply_channel_fader(0, flx6_knobs.fader[flx6_deck_layer[0]]);
-          flx6_apply_channel_fader(1, flx6_knobs.fader[flx6_deck_layer[1]]);
           klog("knobshim2: channel fader curve updated from web -> %d\n", file_cv);
           return;
      }
 
-     /* 2. User changed curve in rbp SHORTCUT view -> re-apply faders + write back to file */
+     /* 2. User changed curve in rbp SHORTCUT view -> update g_fader_curve and file */
      if (cur_ui != last_ui_curve) {
           last_ui_curve = cur_ui;
           last_file_curve = cur_ui;
           g_fader_curve = cur_ui;
-          me_set_channel_fader_curve(0, 0);
-          me_set_channel_fader_curve(1, 0);
-          flx6_apply_channel_fader(0, flx6_knobs.fader[flx6_deck_layer[0]]);
-          flx6_apply_channel_fader(1, flx6_knobs.fader[flx6_deck_layer[1]]);
           FILE *fw = fopen("/run/rblive4/fader_curve", "w");
-          if (fw) { fprintf(fw, "%d\n", cur_ui); fclose(fw); }
-          fw = fopen("/opt/rblive4/fader_curve", "w");
           if (fw) { fprintf(fw, "%d\n", cur_ui); fclose(fw); }
           klog("knobshim2: channel fader curve synced from rbp SHORTCUT -> %d\n", cur_ui);
      }
@@ -835,8 +805,13 @@ static void flx6_cc_abs(int ch, int cc, int val)
           }
 
           if (key == K_FADER && sch >= 1 && sch <= 2) {
-               flx6_apply_channel_fader(sch - 1, v);
-               return;
+               fval = flx6_shape_fader(fval);
+               v = (int)(fval * 1023.0f + 0.5f);
+               if (v < 0) v = 0;
+               if (v > 1023) v = 1023;
+               g_fader[sch] = v;
+               g_fader_seen[sch] = 1;
+               me_set_channel_fader(sch - 1, fval);
           } else if (key == K_XFADER) {
                flx6_sync_crossfader();
                if (g_xfader_enabled) {
@@ -1235,7 +1210,7 @@ static void flx6_switch_deck(int side, int new_layer)
      send_rx_key_f(K_FADER, OP_VALUE, sch, flx6_knobs.fader[new_layer], (float)flx6_knobs.fader[new_layer] / 1023.0f);
      send_rx_key_f(K_COLOR, OP_VALUE, sch, flx6_knobs.cfx[new_layer], (float)flx6_knobs.cfx[new_layer] / 1023.0f);
      g_fader[sch] = flx6_knobs.fader[new_layer];
-     flx6_apply_channel_fader(side, flx6_knobs.fader[new_layer]);
+     me_set_channel_fader(side, flx6_shape_fader((float)flx6_knobs.fader[new_layer] / 1023.0f));
 
      klog("knobshim2: FLX6 %s Deck switched: Deck %d -> Deck %d (Target Player %d, Mixer + Jog + Pads shifted)\n",
           (side == 0) ? "Left" : "Right", old_layer + 1, new_layer + 1, side + 1);
@@ -1268,7 +1243,7 @@ static void flx6_startup(void)
           send_rx_key_f(K_COLOR, OP_VALUE, sch, flx6_knobs.cfx[layer], (float)flx6_knobs.cfx[layer] / 1023.0f);
           g_fader[sch] = flx6_knobs.fader[layer];
           g_fader_seen[sch] = 1;
-          flx6_apply_channel_fader(side, flx6_knobs.fader[layer]);
+          me_set_channel_fader(side, flx6_shape_fader((float)flx6_knobs.fader[layer] / 1023.0f));
      }
      send_rx_key_f(K_MASTERLVL, OP_VALUE, CH_GLOBAL, flx6_knobs.masterlvl, 1.0f);
      send_rx_key_f(K_XFADER, OP_VALUE, CH_GLOBAL, flx6_knobs.xfader, (float)flx6_knobs.xfader / 1023.0f);
