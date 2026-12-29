@@ -320,6 +320,16 @@ int me_get_channel_fader_curve(int input)
      return ((int (*)(void *, int))ME_GET_CHANNEL_FADER_CURVE)(engine, input);
 }
 
+int rbp_util_ch_fader_curve(void)
+{
+     return ((int (*)(void))ADDR_UIGETUTILCHFADERCURVE)();
+}
+
+void rbp_set_util_ch_fader_curve(int curve)
+{
+     ((void (*)(int))ADDR_UISETUTILCHFADERCURVE)(curve);
+}
+
 static void *g_plinn[2];              /* ui::PlayerInnards per deck */
 
 /* Locate the per-deck ui::PlayerInnards by scanning writable mappings for its

@@ -456,6 +456,8 @@
 #define ADDR_UIGETMIXBEATFXON    0x000fe46cUL
 #define ADDR_UIGETMIXBEATFXNUMER 0x000fe60cUL
 #define ADDR_UIGETMIXBEATFXDENOM 0x000fe638UL
+#define ADDR_UIGETUTILCHFADERCURVE 0x000feb14UL
+#define ADDR_UISETUTILCHFADERCURVE 0x000feb38UL
 
 /* The map above, inverted: internal type -> switch position, -1 for a type no
  * position reaches (0 is not one of them, so the first entry is never a hit).

@@ -528,6 +528,54 @@ def fader_curve_write(curve):
     return True, "channel fader curve set to %s" % ("Exponential (Slow)", "Linear", "Fast (Log)")[curve]
 
 
+def xfader_read():
+    en, cv = 1, 1
+    for p in (os.path.join(RUN_DIR, "xfader_enable"), os.path.join(DEPLOY_ROOT, "xfader_enable")):
+        try:
+            v = int(_text(p).strip())
+            if v in (0, 1):
+                en = v
+                break
+        except (OSError, ValueError):
+            pass
+    for p in (os.path.join(RUN_DIR, "xfader_curve"), os.path.join(DEPLOY_ROOT, "xfader_curve")):
+        try:
+            v = int(_text(p).strip())
+            if v in (0, 1, 2):
+                cv = v
+                break
+        except (OSError, ValueError):
+            pass
+    return en, cv
+
+
+def xfader_write(mode):
+    if mode == "thru":
+        en, cv = 0, None
+        label = "THRU (Disabled)"
+    elif mode in ("0", "1", "2"):
+        en, cv = 1, int(mode)
+        label = ("Slow", "Mid", "Fast")[cv]
+    else:
+        return False, "invalid crossfader mode"
+    for p in (os.path.join(RUN_DIR, "xfader_enable"), os.path.join(DEPLOY_ROOT, "xfader_enable")):
+        try:
+            os.makedirs(os.path.dirname(p), exist_ok=True)
+            with open(p, "w") as f:
+                f.write("%d\n" % en)
+        except OSError:
+            pass
+    if cv is not None:
+        for p in (os.path.join(RUN_DIR, "xfader_curve"), os.path.join(DEPLOY_ROOT, "xfader_curve")):
+            try:
+                os.makedirs(os.path.dirname(p), exist_ok=True)
+                with open(p, "w") as f:
+                    f.write("%d\n" % cv)
+            except OSError:
+                pass
+    return True, "crossfader set to " + label
+
+
 def unit_facts():
     """uptime, load, memory, cpu, swap, temperature -- each guarded, because a status page must report
     a missing file rather than fail on it."""
@@ -2227,6 +2275,7 @@ def render(conf, pid, frames, rate, facts, services, switches, depth, req_host="
     a('<section id=rbpsettings>')
     a("<h2>rbp settings</h2>")
     fc = fader_curve_read()
+    xf_en, xf_cv = xfader_read()
     a('<table><tr><td class=k>Channel Fader Curve</td><td class=v>')
     if auth["writes"]:
         a('<form method=post action=/fader_curve>%s</form>'
@@ -2235,7 +2284,17 @@ def render(conf, pid, frames, rate, facts, services, switches, depth, req_host="
                     for cv, clbl in ((0, "Exponential"), (1, "Linear"), (2, "Fast"))))
     else:
         a(esc(("Exponential", "Linear", "Fast")[fc]))
-    a('</td><td class=h>Synced with rbp SHORTCUT view</td></tr></table>')
+    a('</td><td class=h>Synced with rbp SHORTCUT view</td></tr>')
+    a('<tr><td class=k>Crossfader</td><td class=v>')
+    if auth["writes"]:
+        cur_xf = "thru" if xf_en == 0 else str(xf_cv)
+        a('<form method=post action=/xfader>%s</form>'
+          % "".join('<button name=mode value="%s"%s>%s</button>'
+                    % (mv, " class=cur" if mv == cur_xf else "", esc(mlbl))
+                    for mv, mlbl in (("thru", "THRU"), ("0", "Slow"), ("1", "Mid"), ("2", "Fast"))))
+    else:
+        a("THRU" if xf_en == 0 else ("Slow", "Mid", "Fast")[xf_cv])
+    a('</td><td class=h>THRU disables crossfader</td></tr></table>')
     render_settings(a, conf, "rbp", auth)
     # The depth pair is the one reading that spans two sources -- the lie in the conf and the
     # word inside the deployed player -- so it is not a row in either schema group. Shown,
@@ -2426,7 +2485,7 @@ class Handler(BaseHTTPRequestHandler):
                 self.wfile.write(raw_w)
         elif path in ("/share", "/mode", "/input", "/preview", "/switch", "/restart", "/service",
                       "/boot", "/set", "/wifi/scan", "/wifi/connect", "/wifi/hotspot", "/wifi/forget",
-                      "/sampler/upload", "/sampler/clear", "/fader_curve"):
+                      "/sampler/upload", "/sampler/clear", "/fader_curve", "/xfader"):
             # A state change is never a GET. Refused as a METHOD here, so that no handler
             # can later be got wrong into acting on one -- which is the bug the viewer's
             # own page has, where /session, /input and /mode are state-changing GETs.
@@ -2476,6 +2535,8 @@ class Handler(BaseHTTPRequestHandler):
             self._sampler_clear(form)
         elif path == "/fader_curve":
             self._fader_curve(form)
+        elif path == "/xfader":
+            self._xfader(form)
         else:
             self._send(404, self._msg("no such page here",
                                       'Try <a href="/">/</a> instead.'))
@@ -2798,6 +2859,11 @@ class Handler(BaseHTTPRequestHandler):
             curve = -1
         ok, msg = fader_curve_write(curve)
         set_flash(("fader curve: " if ok else "FAILED: ") + msg)
+        self._redirect("/#rbpsettings")
+
+    def _xfader(self, form):
+        ok, msg = xfader_write(form.get("mode", "").strip())
+        set_flash(("crossfader: " if ok else "FAILED: ") + msg)
         self._redirect("/#rbpsettings")
 
     def _set(self, form):
