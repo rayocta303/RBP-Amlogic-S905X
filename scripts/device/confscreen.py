@@ -66,9 +66,11 @@ PLAYER = os.environ.get("RB_PLAYER_CHROOT", "/root/pdj/rbp")
 SH = os.environ.get("RB_SH", "/bin/sh")
 SYSTEMCTL = os.environ.get("RB_SYSTEMCTL", "systemctl")
 VCGENCMD = os.environ.get("RB_VCGENCMD", "vcgencmd")
+NMCLI = os.environ.get("RB_NMCLI", "nmcli")
+HOTSPOT_CON = os.environ.get("RB_HOTSPOT_CON", "FLX-Hotspot")
 HOSTNAME_FILE = os.environ.get("RB_HOSTNAME_FILE", "/etc/hostname")
 
-PORT = int(os.environ.get("RB_CONF_HTTP_PORT", "5904"))
+PORT = int(os.environ.get("RB_CONF_HTTP_PORT", "80"))
 BIND = os.environ.get("RB_CONF_BIND", "0.0.0.0")
 
 # --- the write path's own places ---------------------------------------------------
@@ -1268,6 +1270,121 @@ def render_settings(a, conf, topic, auth):
     a("</table>")
 
 
+def _nmcli(*args, timeout=15):
+    try:
+        r = subprocess.run([NMCLI] + list(args), capture_output=True, text=True, timeout=timeout)
+        return r.returncode == 0, (r.stdout or "").strip(), (r.stderr or "").strip()
+    except (OSError, subprocess.TimeoutExpired) as e:
+        return False, "", str(e)
+
+
+def wifi_info():
+    state, con, ip_addr = "unknown", "", ""
+    ok, out, _ = _nmcli("-t", "-f", "DEVICE,STATE,CONNECTION", "dev", timeout=5)
+    if ok:
+        for line in out.splitlines():
+            parts = line.split(":", 2)
+            if len(parts) >= 3 and parts[0] == "wlan0":
+                state, con = parts[1], parts[2]
+                break
+    try:
+        r = subprocess.run(["ip", "-4", "-o", "addr", "show", "dev", "wlan0"],
+                           capture_output=True, text=True, timeout=3)
+        for part in r.stdout.split():
+            if "/" in part and part[0].isdigit():
+                ip_addr = part.split("/", 1)[0]
+                break
+    except (OSError, subprocess.TimeoutExpired):
+        pass
+    return {"state": state, "connection": con, "ip": ip_addr, "hotspot": (con == HOTSPOT_CON)}
+
+
+def wifi_scan_list():
+    ok, out, _ = _nmcli("-t", "-f", "IN-USE,SSID,SIGNAL,SECURITY", "dev", "wifi", "list", "--rescan", "no", timeout=6)
+    rows = []
+    seen = set()
+    if ok:
+        for line in out.splitlines():
+            parts = line.split(":", 3)
+            if len(parts) < 4:
+                continue
+            in_use, ssid, sig, sec = parts[0].strip() == "*", parts[1], parts[2], parts[3]
+            if not ssid or ssid in seen:
+                continue
+            seen.add(ssid)
+            rows.append({"in_use": in_use, "ssid": ssid, "signal": sig, "security": sec or "open"})
+    rows.sort(key=lambda r: (not r["in_use"], -(int(r["signal"]) if r["signal"].isdigit() else 0)))
+    return rows
+
+
+def wifi_saved_list():
+    ok, out, _ = _nmcli("-t", "-f", "NAME,TYPE", "con", "show", timeout=5)
+    names = []
+    if ok:
+        for line in out.splitlines():
+            parts = line.rsplit(":", 1)
+            if len(parts) == 2 and parts[1] == "802-11-wireless" and parts[0] != HOTSPOT_CON:
+                names.append(parts[0])
+    return names
+
+
+def render_network(a, auth):
+    info = wifi_info()
+    scans = wifi_scan_list()
+    saved = wifi_saved_list()
+
+    a('<section id=network>')
+    a("<h2>wifi / network</h2>")
+    mode_label = "Hotspot (%s)" % HOTSPOT_CON if info["hotspot"] else (
+        "WiFi Client (%s)" % info["connection"] if info["state"] == "connected" else info["state"]
+    )
+    a("<table>")
+    a("<tr><td class=k>hostname</td><td>%s.local</td></tr>" % esc(hostname()))
+    a("<tr><td class=k>wlan0 mode</td><td class=%s>%s</td></tr>"
+      % ("ok" if info["state"] == "connected" else "bad", esc(mode_label)))
+    a("<tr><td class=k>ip address</td><td>%s</td></tr>" % esc(info["ip"] or "(none)"))
+    a("</table>")
+
+    if auth["writes"]:
+        a('<div style="margin:12px 0;display:flex;gap:8px;flex-wrap:wrap">'
+          '<form method=post action=/wifi/scan><button type=submit>Scan WiFi</button></form>'
+          '<form method=post action=/wifi/hotspot><button type=submit>Start Hotspot (%s)</button></form>'
+          '</div>' % esc(HOTSPOT_CON))
+
+        a("<h2>connect to wifi</h2>")
+        a('<form method=post action=/wifi/connect style="margin:8px 0">'
+          '<table>'
+          '<tr><td class=k>SSID</td><td><input id=wifi_ssid name=ssid type=text required '
+          'placeholder="Network name" style="width:220px"></td></tr>'
+          '<tr><td class=k>Password</td><td><input name=password type=password '
+          'placeholder="Leave empty if open" style="width:220px"></td></tr>'
+          '<tr><td class=k></td><td><button type=submit>Connect</button></td></tr>'
+          '</table></form>')
+
+    if scans:
+        a("<h2>available networks</h2><table>")
+        for r in scans:
+            a("<tr><td class=k>%s%s</td><td>%s%% &middot; %s</td><td>%s</td></tr>"
+              % (esc(r["ssid"]), " (connected)" if r["in_use"] else "",
+                 esc(r["signal"]), esc(r["security"]),
+                 ('<button type=button data-ssid="%s" onclick="document.getElementById(\'wifi_ssid\').value=this.dataset.ssid">Select</button>'
+                  % esc(r["ssid"])) if auth["writes"] else ""))
+        a("</table>")
+
+    if saved:
+        a("<h2>saved wifi profiles</h2><table>")
+        for name in saved:
+            a("<tr><td class=k>%s</td><td>%s</td></tr>"
+              % (esc(name),
+                 ('<form method=post action=/wifi/forget style="display:inline">'
+                  '<input type=hidden name=name value="%s">'
+                  '<button type=submit>Forget</button></form>' % esc(name))
+                 if auth["writes"] else ""))
+        a("</table>")
+
+    a("</section>")
+
+
 def render(conf, pid, frames, rate, facts, services, switches, depth, req_host="", auth=None,
            data_only=False):
     """The whole page, or -- with `data_only` -- just the two halves the poll re-reads.
@@ -1306,7 +1423,8 @@ def render(conf, pid, frames, rate, facts, services, switches, depth, req_host="
         for anchor, label in (("player", "status"), ("services", "services"),
                               ("viewer", "viewer settings"),
                               ("vncsettings", "vnc settings"),
-                              ("rbpsettings", "rbp settings")):
+                              ("rbpsettings", "rbp settings"),
+                              ("network", "network")):
             a('<a href="#%s">%s</a>' % (anchor, esc(label)))
         a("</nav><main id=main>")
 
@@ -1674,6 +1792,7 @@ def render(conf, pid, frames, rate, facts, services, switches, depth, req_host="
     a("</div>")                      # end of the second live half
 
     if not data_only:
+        render_network(a, auth)
         a("</main></div>")           # close #main and #layout
         # NO FOOTER. It held a pointer to the doc, and a pointer the page does not need: the
         # reader of this page is standing at the machine, and the doc is in the tree beside
@@ -1770,7 +1889,7 @@ class Handler(BaseHTTPRequestHandler):
         elif path == "/healthz":
             self._send(200, "ok\n", "text/plain; charset=utf-8")
         elif path in ("/share", "/mode", "/input", "/preview", "/switch", "/restart", "/service",
-                      "/boot", "/set"):
+                      "/boot", "/set", "/wifi/scan", "/wifi/connect", "/wifi/hotspot", "/wifi/forget"):
             # A state change is never a GET. Refused as a METHOD here, so that no handler
             # can later be got wrong into acting on one -- which is the bug the viewer's
             # own page has, where /session, /input and /mode are state-changing GETs.
@@ -1805,6 +1924,14 @@ class Handler(BaseHTTPRequestHandler):
             self._boot(form)
         elif path == "/set":
             self._set(form)
+        elif path == "/wifi/scan":
+            self._wifi_scan()
+        elif path == "/wifi/connect":
+            self._wifi_connect(form)
+        elif path == "/wifi/hotspot":
+            self._wifi_hotspot()
+        elif path == "/wifi/forget":
+            self._wifi_forget(form)
         else:
             self._send(404, self._msg("no such page here",
                                       'Try <a href="/">/</a> instead.'))
@@ -1976,6 +2103,43 @@ class Handler(BaseHTTPRequestHandler):
         print("confscreen: boot %s -> %s%s" % (action, "" if ok else "FAILED: ", msg),
               flush=True)
         self._redirect("/#services")
+
+    def _wifi_scan(self):
+        ok, _, err = _nmcli("dev", "wifi", "rescan", timeout=12)
+        set_flash("wifi: scan complete" if ok else ("FAILED: wifi scan: " + (err or "error")))
+        self._redirect("/#network")
+
+    def _wifi_connect(self, form):
+        ssid = form.get("ssid", "").strip()
+        password = form.get("password", "")
+        if not ssid:
+            set_flash("FAILED: SSID cannot be empty")
+            self._redirect("/#network")
+            return
+        args = ["dev", "wifi", "connect", ssid, "ifname", "wlan0"]
+        if password:
+            args += ["password", password]
+        ok, out, err = _nmcli(*args, timeout=25)
+        set_flash(("wifi: connected to %s" % ssid) if ok else ("FAILED: " + (err or out or "connect failed")))
+        print("confscreen: wifi connect %s -> %s" % (ssid, "ok" if ok else (err or out)), flush=True)
+        self._redirect("/#network")
+
+    def _wifi_hotspot(self):
+        ok, out, err = _nmcli("con", "up", HOTSPOT_CON, timeout=15)
+        set_flash(("wifi: hotspot %s active (10.42.0.1)" % HOTSPOT_CON) if ok
+                  else ("FAILED: " + (err or out or "hotspot failed")))
+        print("confscreen: wifi hotspot -> %s" % ("ok" if ok else (err or out)), flush=True)
+        self._redirect("/#network")
+
+    def _wifi_forget(self, form):
+        name = form.get("name", "").strip()
+        if not name or name == HOTSPOT_CON:
+            set_flash("FAILED: cannot forget that profile")
+            self._redirect("/#network")
+            return
+        ok, out, err = _nmcli("con", "delete", name, timeout=10)
+        set_flash(("wifi: forgot %s" % name) if ok else ("FAILED: " + (err or out or "delete failed")))
+        self._redirect("/#network")
 
     def _set(self, form):
         """Save ONE setting, through confedit -- which validates it by type, locks the file,

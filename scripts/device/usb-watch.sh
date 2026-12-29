@@ -124,7 +124,16 @@ list_media_sds() {
         [ -e "$blk" ] || continue
         tgt=$(readlink -f "$blk" 2>/dev/null) || continue
         case "$tgt" in *"/usb"[0-9]*) ;; *) continue ;; esac
-        echo "${blk##*/}"
+        bname=${blk##*/}
+        has_part=0
+        for p in $(ls -d "$blk/${bname}"[0-9]* 2>/dev/null | sort -V); do
+            [ -e "$p" ] || continue
+            has_part=1
+            echo "${p##*/}"
+        done
+        if [ "$has_part" -eq 0 ]; then
+            echo "$bname"
+        fi
     done
     # Virtual loop drive for testing or when physical USB port is occupied
     for blk in /sys/block/loop*; do
@@ -137,8 +146,12 @@ list_media_sds() {
 find_partition() {
     fpdev=$1
     case "$fpdev" in
-      loop*)
-        if blkid "/dev/$fpdev" >/dev/null 2>&1; then echo "$fpdev"; return 0; fi
+      loop*|sd*[0-9])
+        if [ -b "/dev/$fpdev" ] && blkid "/dev/$fpdev" >/dev/null 2>&1; then
+            echo "$fpdev"
+            return 0
+        fi
+        return 1
         ;;
     esac
     i=0

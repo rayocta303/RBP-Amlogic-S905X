@@ -53,6 +53,7 @@ has no file offset to get wrong.
 
 Run by rblive4-boot.service (ExecStart=/usr/bin/python3 .../bootscreen.py).
 """
+import fcntl
 import mmap
 import os
 import struct
@@ -66,6 +67,7 @@ FB = os.environ.get("RB_FB", "/dev/fb0")
 FB_NAME = os.environ.get("RB_FB_NAME", "/sys/class/graphics/fb0/name")
 FB_SYSFS = os.environ.get("RB_FB_SYSFS", "/sys/class/graphics/fb0")
 BOOT_LOG = os.environ.get("RB_BOOT_LOG", "/run/rblive4/boot.log")
+BOOT_IMAGE = os.environ.get("RB_BOOT_IMAGE", "/opt/rblive4/boot_image.jpg")
 RUN_DIR = os.environ.get("RB_RUN_DIR", "/run/rblive4")
 STAGE_FILE = os.path.join(RUN_DIR, "boot.stage")
 
@@ -256,12 +258,16 @@ def uptime():
 _START = time.monotonic()
 
 
-def fb_is_vc4drmfb():
+def fb_driver_name():
     try:
         with open(FB_NAME) as f:
-            return f.read().strip() == "vc4drmfb"
+            return f.read().strip()
     except OSError:
-        return False
+        return ""
+
+
+def fb_is_ready():
+    return fb_driver_name() in ("vc4drmfb", "mesondrmfb")
 
 
 def sysfs_int(name):
@@ -273,20 +279,67 @@ def sysfs_int(name):
 
 
 def geometry_ok():
-    """The real geometry, read from sysfs -- not the shim's 32-bpp lie and not a
-    guess. Returns the frame size in bytes, or None on any mismatch."""
+    """The real geometry, read from sysfs. Returns (size_bytes, bpp) or (None, None)."""
     vs = None
     try:
         with open(os.path.join(FB_SYSFS, "virtual_size")) as f:
             vs = f.read().strip()
     except OSError:
-        return None
+        return None, None
     stride = sysfs_int("stride")
     bpp = sysfs_int("bits_per_pixel")
-    if vs != "%d,%d" % (W, H) or stride != STRIDE or bpp != BPP * 8:
+    if vs != "%d,%d" % (W, H) or bpp not in (16, 32) or stride != W * (bpp // 8):
         stage("bad-geom", "vs=%s stride=%s bpp=%s" % (vs, stride, bpp))
+        return None, None
+    return stride * H, bpp
+
+
+def load_splash_frame(bpp):
+    """Load BOOT_IMAGE onto a WxH black canvas in the target framebuffer pixel format."""
+    if not BOOT_IMAGE or not os.path.isfile(BOOT_IMAGE):
         return None
-    return stride * H
+    try:
+        from PIL import Image
+    except ImportError:
+        return None
+    try:
+        im = Image.open(BOOT_IMAGE).convert("RGB")
+        iw, ih = im.size
+        scale = min(W / float(iw), H / float(ih))
+        nw, nh = max(1, int(round(iw * scale))), max(1, int(round(ih * scale)))
+        im = im.resize((nw, nh), Image.LANCZOS)
+        canvas = Image.new("RGB", (W, H), (0, 0, 0))
+        canvas.paste(im, ((W - nw) // 2, (H - nh) // 2))
+        if bpp == 32:
+            r, g, b = canvas.split()
+            a = Image.new("L", (W, H), 255)
+            return Image.merge("RGBA", (b, g, r, a)).tobytes()
+        raw = canvas.tobytes()
+        out = bytearray(W * H * 2)
+        for i in range(0, W * H):
+            rr = raw[i * 3]
+            gg = raw[i * 3 + 1]
+            bb = raw[i * 3 + 2]
+            px = ((rr & 0xF8) << 8) | ((gg & 0xFC) << 3) | (bb >> 3)
+            struct.pack_into("<H", out, i * 2, px)
+        return bytes(out)
+    except Exception:
+        return None
+
+
+def rgb565_to_bgra32(buf565):
+    """Convert a WxH RGB565 frame into 32-bpp BGRX for mesondrmfb fallback."""
+    out = bytearray(W * H * 4)
+    for i in range(W * H):
+        px = struct.unpack_from("<H", buf565, i * 2)[0]
+        r = (px >> 8) & 0xF8
+        g = (px >> 3) & 0xFC
+        b = (px << 3) & 0xF8
+        out[i * 4] = b
+        out[i * 4 + 1] = g
+        out[i * 4 + 2] = r
+        out[i * 4 + 3] = 0xFF
+    return bytes(out)
 
 
 def read_log():
@@ -299,9 +352,9 @@ def read_log():
 
 def main():
     t0 = time.monotonic()
-    while not fb_is_vc4drmfb():
+    while not fb_is_ready():
         if time.monotonic() - t0 > WAIT_FB_S:
-            stage("no-fb", "fb0 never became vc4drmfb within %ds" % int(WAIT_FB_S))
+            stage("no-fb", "fb0 never became vc4drmfb/mesondrmfb within %ds" % int(WAIT_FB_S))
             return 0
         time.sleep(0.2)
 
@@ -311,7 +364,7 @@ def main():
         stage("no-open", str(e))
         return 0
     try:
-        size = geometry_ok()
+        size, bpp = geometry_ok()
         if size is None:
             return 0
         mm = mmap.mmap(fd, size, mmap.MAP_SHARED, mmap.PROT_READ | mmap.PROT_WRITE)
@@ -320,8 +373,9 @@ def main():
         return 0
 
     os.makedirs(RUN_DIR, exist_ok=True)
-    stage("up", "fb0=vc4drmfb size=%d" % size)
+    stage("up", "fb0=%s size=%d bpp=%d" % (fb_driver_name(), size, bpp))
 
+    splash = load_splash_frame(bpp)
     black = b"\x00" * size
     shadow = None
     launcher_line = None                    # when "launching rbp" first appeared
@@ -329,41 +383,40 @@ def main():
     first = True
     while True:
         cur = mm[:]
-        # Exit only on a NON-BLACK frame that is not the one we last wrote: an
-        # all-black clear that is not ours is ignored (trap 2), and our own paint
-        # must not read as "someone else drew".
-        #
-        # The FIRST tick skips the test and paints regardless. At boot fb0 is
-        # *expected* to be black (fbcon never binds it), but a frame left by a
-        # previous rbp run -- or by the firmware, before the vc4drmfb handover --
-        # is stale evidence, not "rbp has drawn", and refusing to draw over it
-        # would make the screen silently never appear: the worst failure for a
-        # diagnostic, because it is indistinguishable from the unit being black.
-        # The cost is bounded and only reachable by an explicit mid-session
-        # `systemctl start rblive4-boot`: if rbp is live, we overwrite its frame
-        # for at most one tick (~250 ms) before rbp's own next flip, well before
-        # the shadow rule exits us. At boot the ordering (Before=rblive4) means
-        # rbp cannot have painted yet, so this is a no-op there.
         if not first and cur != black and (shadow is None or cur != shadow):
             stage("rbp-drew", "uptime=%.1f" % uptime())
             return 0
         first = False
 
-        lines = read_log()
-        if launcher_line is None:
-            for ln in lines:
-                if "launching rbp" in ln:
-                    launcher_line = time.monotonic()
-                    break
-        # The blank cold boot: rbp was launched, it is drawing nothing we can see.
-        if launcher_line is not None and time.monotonic() - launcher_line > RB_DRAW_S:
-            status = "rbp is running, drawing nothing"
+        if splash is not None:
+            frame = splash
         else:
-            status = "waiting for rbp"
+            lines = read_log()
+            if launcher_line is None:
+                for ln in lines:
+                    if "launching rbp" in ln:
+                        launcher_line = time.monotonic()
+                        break
+            if launcher_line is not None and time.monotonic() - launcher_line > RB_DRAW_S:
+                status = "rbp is running, drawing nothing"
+            else:
+                status = "waiting for rbp"
 
-        frame = render(lines, tick, status, uptime())
-        mm[:] = frame
-        shadow = frame
+            frame = render(lines, tick, status, uptime())
+            if bpp == 32:
+                frame = rgb565_to_bgra32(frame)
+        if frame != shadow:
+            if shadow is None:
+                try:
+                    fcntl.ioctl(fd, 0x4611, 0)  # FBIOBLANK = FB_BLANK_UNBLANK
+                except OSError:
+                    pass
+            mm[:] = frame
+            try:
+                os.pwrite(fd, frame, 0)
+            except OSError:
+                pass
+            shadow = frame
         tick += 1
         time.sleep(TICK_S)
 

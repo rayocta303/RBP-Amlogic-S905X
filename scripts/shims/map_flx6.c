@@ -232,6 +232,7 @@ static int bfx_led_blink = 0;
 static unsigned long long bfx_led_last_ms = 0;
 static int bfx_led_last_sent[6] = { -1, -1, -1, -1, -1, -1 };
 static int last_seen_rbp_fx_pos = -1;
+static int last_seen_rbp_fx_ch = -1;
 
 struct flx6_knob_state {
      uint16_t trim[4];
@@ -401,8 +402,6 @@ static void flx6_select_cfx_slot(int slot)
           slot + 1, slot + 1, flx6_cfx_name(key), key);
 }
 
-static unsigned long long flx6_cfg_last_check = 0;
-
 static void flx6_load_fx_config(void)
 {
      const char *path = "/run/rblive4/flx6_fx.conf";
@@ -462,15 +461,6 @@ static void flx6_load_fx_config(void)
      fclose(f);
      if (changed)
           klog("knobshim2: FLX6 FX configuration updated from %s\n", path);
-}
-
-static void flx6_check_fx_config(void)
-{
-     unsigned long long now = shim_now_ms();
-     if (now - flx6_cfg_last_check < 2000) return;
-     flx6_cfg_last_check = now;
-
-     flx6_load_fx_config();
 }
 
 static void flx6_log_only(int ch, int note)
@@ -1310,8 +1300,9 @@ static void flx6_event(const struct snd_seq_event *ev)
                else if (note == 20) target_ch = BFX_CH_MASTER; /* MASTER */
 
                if (target_ch >= 0) {
+                    int rack_base = (ch == CH_FX1) ? 0 : 3;
                     int cur_ch = rbp_beatfx_channel();
-                    int slot_ch = flx6_slots[flx6_active_slot].channel;
+                    int slot_ch = flx6_slots[rack_base].channel;
                     int changing = (cur_ch >= 0) ? (cur_ch != target_ch) : (slot_ch != target_ch);
 
                     /* Auto-disable Beat FX if currently ON before switching channel
@@ -1323,11 +1314,14 @@ static void flx6_event(const struct snd_seq_event *ev)
                          klog("knobshim2: FLX6 FX CH SELECT -> Auto-disabled Beat FX prior to switching ch %d -> %d\n",
                               (cur_ch >= 0 ? cur_ch : slot_ch), target_ch);
                     }
-                    flx6_slots[flx6_active_slot].channel = target_ch;
+                    /* Apply channel to all 3 slots on the selected FX rack (FX1: 0..2, FX2: 3..5) */
+                    for (int s = rack_base; s < rack_base + 3; s++) {
+                         flx6_slots[s].channel = target_ch;
+                    }
                     send_rx_key(K_BFXCH, OP_VALUE, CH_GLOBAL, target_ch);
                     flx6_send_channel_led(target_ch);
-                    klog("knobshim2: FLX6 FX CH SELECT note%d -> ch %d (slot %d)\n",
-                         note, target_ch, flx6_active_slot + 1);
+                    klog("knobshim2: FLX6 FX%d CH SELECT note%d -> ch %d\n",
+                         (ch == CH_FX1) ? 1 : 2, note, target_ch);
                     return;
                }
           }
@@ -1608,7 +1602,6 @@ static void flx6_event(const struct snd_seq_event *ev)
 static void flx6_tick(void)
 {
      flx6_jog_idle();
-     flx6_check_fx_config();
      flx6_sync_crossfader();
 
      /* Periodic flush of persistent knob state */
@@ -1621,13 +1614,26 @@ static void flx6_tick(void)
           }
      }
 
-     /* Sync active slot FX type if changed on rbp screen */
+     /* Sync active slot FX type if changed externally on rbp screen */
      int cur_t = rbp_beatfx_type();
      if (cur_t > 0 && cur_t < 15 && bfx_type_to_pos[cur_t] >= 0) {
           int cur_pos = bfx_type_to_pos[cur_t];
           if (cur_pos != last_seen_rbp_fx_pos) {
+               if (last_seen_rbp_fx_pos >= 0) {
+                    flx6_slots[flx6_active_slot].fx_type = cur_pos;
+               }
                last_seen_rbp_fx_pos = cur_pos;
-               flx6_slots[flx6_active_slot].fx_type = cur_pos;
+          }
+     }
+
+     /* Sync active slot channel if changed externally on rbp screen */
+     int cur_ch = rbp_beatfx_channel();
+     if (cur_ch == 0 || cur_ch == 1 || cur_ch == BFX_CH_MASTER) {
+          if (cur_ch != last_seen_rbp_fx_ch) {
+               if (last_seen_rbp_fx_ch >= 0) {
+                    flx6_slots[flx6_active_slot].channel = cur_ch;
+               }
+               last_seen_rbp_fx_ch = cur_ch;
           }
      }
 
