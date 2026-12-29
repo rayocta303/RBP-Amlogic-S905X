@@ -1011,6 +1011,7 @@ int flx6_get_meter_channel(int m)
 
 int flx6_get_strip_channel(int m)
 {
+     if (flx6_shift_held[0] || flx6_shift_held[1]) return -1;
      if (m == 0) return flx6_deck_layer[0];
      if (m == 1) return flx6_deck_layer[1];
      return -1;
@@ -1686,6 +1687,40 @@ static void flx6_tick(void)
      /* Keep DeckState & SAMPLER mode LED illuminated on active deck layers */
      static unsigned long long last_deckstate_ms = 0;
      static int last_smpl_led[2] = { -1, -1 };
+     static int was_shift_held = 0;
+     static int last_cfx_cue_blink = -1;
+     static int last_cfx_cue_ch = -1;
+     int shift_held = (flx6_shift_held[0] || flx6_shift_held[1]);
+     unsigned long long now = shim_now_ms();
+
+     if (shift_held) {
+          static const int cfx_slot_to_ch[4] = { CH_DECK3, CH_DECK2, CH_DECK1, CH_DECK4 };
+          int act_ch = (flx6_active_cfx_slot >= 0 && flx6_active_cfx_slot < 4)
+                     ? cfx_slot_to_ch[flx6_active_cfx_slot] : CH_DECK3;
+          int blink_fast = (int)((now / 90ULL) & 1ULL);
+          if (!was_shift_held || act_ch != last_cfx_cue_ch || blink_fast != last_cfx_cue_blink) {
+               for (int c = 0; c < 4; c++) {
+                    int vel = (c == act_ch && blink_fast) ? 0x7F : 0x00;
+                    midi_note(c, N_CH_CUE, vel);
+               }
+               last_cfx_cue_ch = act_ch;
+               last_cfx_cue_blink = blink_fast;
+          }
+          was_shift_held = 1;
+     } else if (was_shift_held) {
+          was_shift_held = 0;
+          last_cfx_cue_ch = -1;
+          last_cfx_cue_blink = -1;
+          for (int c = 0; c < 4; c++) {
+               midi_note(c, N_CH_CUE, 0x00);
+          }
+          for (int m = 0; m < 2; m++) {
+               int q = me_get_cue(m);
+               if (q > 0)
+                    midi_note(flx6_deck_layer[m], N_CH_CUE, 0x7F);
+          }
+     }
+
      for (int side = 0; side < 2; side++) {
           int want = g_sampler_mode[side] ? 1 : 0;
           if (want != last_smpl_led[side]) {
@@ -1693,7 +1728,6 @@ static void flx6_tick(void)
                midi_note(flx6_deck_layer[side], N_MODE_SMPL, want ? 0x7F : 0x00);
           }
      }
-     unsigned long long now = shim_now_ms();
      if (now - last_deckstate_ms >= 500) {
           last_deckstate_ms = now;
           midi_note(CH_DECK1, N_DECK_STATE, (flx6_deck_layer[0] == CH_DECK1) ? 0x7F : 0x00);
