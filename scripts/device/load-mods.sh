@@ -59,6 +59,7 @@ if [ "$MOD_CORE" = "1" ] && [ -f "$CORE_FILE" ]; then
         [ "${MOD_ASSHOLE_MODE:-1}" = "1" ] && _tk_on="$_tk_on asshole-mode" || _tk_off="$_tk_off asshole-mode"
         [ "${MOD_NOW_PLAYING:-1}" = "1" ] && _tk_on="$_tk_on now-playing" || _tk_off="$_tk_off now-playing"
         [ "${MOD_LOGO:-0}" = "1" ] && _tk_on="$_tk_on logo" || _tk_off="$_tk_off logo"
+        [ "${MOD_TRACK_RAMCACHE:-1}" = "1" ] && _tk_on="$_tk_on track-ramcache" || _tk_off="$_tk_off track-ramcache"
         add_env "RX3_RUNTIME_MODULE_SET" "${_tk_on# }|$_tk_off"
     fi
 
@@ -80,6 +81,9 @@ if [ "$MOD_CORE" = "1" ] && [ -f "$CORE_FILE" ]; then
 
     # Sound Color FX
     [ "${MOD_COLORFX_DUAL:-1}" = "1" ] && add_env "RX3_COLORFX_DUAL" "1"
+
+    # Track RAM Cache & USB/LINK Unplug Resilience
+    [ "${MOD_TRACK_RAMCACHE:-1}" = "1" ] && add_env "RX3_TRACK_RAMCACHE" "1"
 
     # Sampler & Stems
     [ "${MOD_SAMPLES:-1}" = "1" ] && {

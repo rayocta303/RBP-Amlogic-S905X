@@ -40,6 +40,7 @@ SOURCES=(
     beatjump-custom/rx3_beatjump_custom_module.c
     colorfx-dual/rx3_colorfx_dual_module.c
     rmx1000-roll/rx3_rmx_roll_module.c
+    track-ramcache/rx3_track_ramcache_module.c
 )
 
 echo "Compiling librx3_core.so..."
