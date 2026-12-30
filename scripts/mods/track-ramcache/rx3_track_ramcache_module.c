@@ -1,6 +1,10 @@
 /* SPDX-License-Identifier: MPL-2.0 */
 /* Track RAM Cache & USB/LINK Unplug Resilience (rbp 1.20).
  *
+ * Author : Hanif Bagus Saputra
+ * Instagram: @unxchr
+ * GitHub   : @rayocta303
+ *
  * When a track is loaded onto Deck 1 or Deck 2, a background loader job reads
  * the entire audio file into an anonymous mmap RAM buffer (up to 150 MB per
  * deck, provided /proc/meminfo MemAvailable keeps at least 256 MB headroom).
