@@ -37,6 +37,9 @@
 #include <math.h>
 #include <pthread.h>
 #include <unistd.h>
+#include <link.h>
+#include <elf.h>
+#include <fcntl.h>
 
 #include "shimutil.h"
 #include "shmstate.h"
@@ -98,6 +101,7 @@
 #define N_MODE_JUMP     32   /* BEAT JUMP -> BEAT JUMP */
 #define N_MODE_BEATLOOP 109  /* +SHIFT BEAT JUMP (BEAT LOOP) -> AUTO BEAT LOOP */
 #define N_MODE_SMPL     34   /* SAMPLER -> custom audio sampler */
+#define N_MODE_KEYSHIFT 111  /* +SHIFT PAD FX (0x6F) -> rx3-toolkit KEY SHIFT */
 
 /* Deck select toggle notes */
 #define N_DECK_TOGGLE 114  /* Deck 3/4 button press (ignored on RX3) */
@@ -201,6 +205,105 @@ static int flx6_deck_layer[2] = { CH_DECK1, CH_DECK2 };
 static int last_bfx_ch_led = -1;
 static int flx6_shift_held[2] = { 0, 0 };
 static unsigned long long flx6_last_slip_ms[2] = { 0, 0 };
+static int g_keyshift_mode[2] = { 0, 0 };
+
+/* ---- rx3-toolkit KEY SHIFT symbol bridge (resolved from librx3_core.so) ---- */
+static void (*tk_keyshift_fire)(unsigned int deck, unsigned int widget, unsigned int part) = NULL;
+static const unsigned char *tk_keyshift_decks = NULL;
+static unsigned int *tk_panel_refresh = NULL;
+static int tk_resolve_done = 0;
+
+struct tk_find_ctx { const char *path; unsigned long base; };
+
+static int tk_find_core_cb(struct dl_phdr_info *info, size_t size, void *data)
+{
+     struct tk_find_ctx *ctx = (struct tk_find_ctx *)data;
+     (void)size;
+     if (!info->dlpi_name || !strstr(info->dlpi_name, "librx3_core.so"))
+          return 0;
+     ctx->path = info->dlpi_name;
+     ctx->base = (unsigned long)info->dlpi_addr;
+     return 1;
+}
+
+static unsigned long tk_lookup_sym(const char *path, const char *name, unsigned long *out_size)
+{
+     int fd = open(path, O_RDONLY);
+     if (fd < 0) return 0;
+     Elf32_Ehdr eh;
+     unsigned long found = 0;
+     if (pread(fd, &eh, sizeof eh, 0) != (ssize_t)sizeof eh ||
+         memcmp(eh.e_ident, ELFMAG, SELFMAG) != 0) {
+          close(fd);
+          return 0;
+     }
+     for (int i = 0; i < eh.e_shnum && !found; i++) {
+          Elf32_Shdr sh, link;
+          if (pread(fd, &sh, sizeof sh, eh.e_shoff + (off_t)i * eh.e_shentsize) != (ssize_t)sizeof sh ||
+              sh.sh_type != SHT_SYMTAB ||
+              pread(fd, &link, sizeof link, eh.e_shoff + (off_t)sh.sh_link * eh.e_shentsize) != (ssize_t)sizeof link)
+               continue;
+          size_t n = sh.sh_size / sizeof(Elf32_Sym);
+          for (size_t k = 0; k < n; k++) {
+               Elf32_Sym sym;
+               char nm[64];
+               size_t len = strlen(name) + 1;
+               if (pread(fd, &sym, sizeof sym, sh.sh_offset + (off_t)k * sizeof sym) != (ssize_t)sizeof sym)
+                    break;
+               if (len > sizeof nm ||
+                   pread(fd, nm, len, link.sh_offset + sym.st_name) != (ssize_t)len ||
+                   memcmp(nm, name, len) != 0)
+                    continue;
+               found = sym.st_value;
+               if (out_size) *out_size = sym.st_size;
+               break;
+          }
+     }
+     close(fd);
+     return found;
+}
+
+static void tk_resolve_once(void)
+{
+     if (tk_resolve_done) return;
+     tk_resolve_done = 1;
+     struct tk_find_ctx ctx = { NULL, 0 };
+     dl_iterate_phdr(tk_find_core_cb, &ctx);
+     if (!ctx.path) {
+          klog("knobshim2: rx3-toolkit librx3_core.so not loaded\n");
+          return;
+     }
+     unsigned long sz = 0;
+     unsigned long foff = tk_lookup_sym(ctx.path, "keyshift_fire", &sz);
+     if (foff && !(foff & 1u))
+          tk_keyshift_fire = (void (*)(unsigned int, unsigned int, unsigned int))(ctx.base + foff);
+     unsigned long koff = tk_lookup_sym(ctx.path, "keyshift_decks", &sz);
+     if (koff && sz == 0xa0u)
+          tk_keyshift_decks = (const unsigned char *)(ctx.base + koff);
+     unsigned long roff = tk_lookup_sym(ctx.path, "performance_refresh_pending", &sz);
+     if (roff && sz == 4u)
+          tk_panel_refresh = (unsigned int *)(ctx.base + roff);
+     klog("knobshim2: rx3-toolkit resolved fire=%p decks=%p refresh=%p\n",
+          (void *)tk_keyshift_fire, (const void *)tk_keyshift_decks, (void *)tk_panel_refresh);
+}
+
+static void flx6_send_keyshift_leds(int side)
+{
+     tk_resolve_once();
+     int pad_ch = (side == 0)
+          ? ((flx6_deck_layer[0] == CH_DECK1) ? CH_PADS1 : CH_PADS3)
+          : ((flx6_deck_layer[1] == CH_DECK2) ? CH_PADS2 : CH_PADS4);
+     int semi = 0;
+     if (tk_keyshift_decks) {
+          uint32_t req = __atomic_load_n((const uint32_t *)(tk_keyshift_decks + side * 0x50u),
+                                         __ATOMIC_SEQ_CST);
+          semi = (int)(req & 0xffu) - 12;
+     }
+     midi_note(pad_ch, 0x70, (semi < 0) ? 0x7F : 0x00);
+     midi_note(pad_ch, 0x71, (semi == 0) ? 0x7F : 0x00);
+     midi_note(pad_ch, 0x72, (semi > 0) ? 0x7F : 0x00);
+     midi_note(pad_ch, 0x73, (semi != 0) ? 0x7F : 0x00);
+}
 
 /* Sound Color FX slots (assigned to SHIFT + HEADPHONE CUE 1-4) */
 static int flx6_cfx_slots[4] = {
@@ -1367,17 +1470,52 @@ static void flx6_event(const struct snd_seq_event *ev)
                if (ch != act_pad && ch != act_pad + 1) return;
           }
 
-          /* Pad mode tracking for custom SAMPLER mode */
+          /* Pad mode tracking for custom SAMPLER and rx3-toolkit KEY SHIFT modes */
           if ((ch >= CH_DECK1 && ch <= CH_DECK4) && on) {
                int side = (ch == CH_DECK1 || ch == CH_DECK3) ? 0 : 1;
                if (note == N_MODE_SMPL) {
                     g_sampler_mode[side] = 1;
+                    g_keyshift_mode[side] = 0;
+                    return;
+               }
+               if (note == N_MODE_KEYSHIFT) {
+                    g_keyshift_mode[side] = 1;
+                    g_sampler_mode[side] = 0;
+                    flx6_send_keyshift_leds(side);
+                    klog("knobshim2: FLX6 KEY SHIFT mode ON side%d\n", side + 1);
                     return;
                }
                if (note == N_MODE_HOT || note == N_MODE_PFX1 ||
                    note == N_MODE_JUMP || note == N_MODE_BEATLOOP) {
                     g_sampler_mode[side] = 0;
+                    g_keyshift_mode[side] = 0;
                }
+          }
+
+          /* rx3-toolkit KEY SHIFT pads (0x70..0x77 on pad channels):
+           * Pad 1 = -1 semitone, Pad 2 = Reset (0), Pad 3 = +1 semitone, Pad 4 = Key Sync */
+          if ((ch == CH_PADS1 || ch == CH_PADS1S || ch == CH_PADS2 || ch == CH_PADS2S ||
+               ch == CH_PADS3 || ch == CH_PADS3S || ch == CH_PADS4 || ch == CH_PADS4S) &&
+              note >= 0x70 && note <= 0x77) {
+               int side = (ch == CH_PADS1 || ch == CH_PADS1S ||
+                           ch == CH_PADS3 || ch == CH_PADS3S) ? 0 : 1;
+               int slot = note - 0x70;
+               g_keyshift_mode[side] = 1;
+               if (on) {
+                    tk_resolve_once();
+                    if (tk_keyshift_fire) {
+                         if (slot == 0)      tk_keyshift_fire((unsigned)side, 0u, 0u);
+                         else if (slot == 1) tk_keyshift_fire((unsigned)side, 0u, 1u);
+                         else if (slot == 2) tk_keyshift_fire((unsigned)side, 0u, 2u);
+                         else if (slot == 3) tk_keyshift_fire((unsigned)side, 1u, 0u);
+                         if (tk_panel_refresh)
+                              __atomic_store_n(tk_panel_refresh, 1u, __ATOMIC_SEQ_CST);
+                    }
+                    klog("knobshim2: FLX6 KEY SHIFT pad %d side%d (fire=%p)\n",
+                         slot + 1, side + 1, (void *)tk_keyshift_fire);
+               }
+               flx6_send_keyshift_leds(side);
+               return;
           }
 
           /* Custom SAMPLER pads: normal = play/retrigger/gate (48..55), +SHIFT = stop (48..55) */
@@ -1801,6 +1939,7 @@ static void flx6_tick(void)
      /* Keep DeckState & SAMPLER mode LED illuminated on active deck layers */
      static unsigned long long last_deckstate_ms = 0;
      static int last_smpl_led[2] = { -1, -1 };
+     static int last_ks_led[2] = { -1, -1 };
      static int was_shift_held = 0;
      static int last_cfx_cue_blink = -1;
      static int last_cfx_cue_ch = -1;
@@ -1841,6 +1980,13 @@ static void flx6_tick(void)
                last_smpl_led[side] = want;
                midi_note(flx6_deck_layer[side], N_MODE_SMPL, want ? 0x7F : 0x00);
           }
+          int want_ks = g_keyshift_mode[side] ? 1 : 0;
+          if (want_ks != last_ks_led[side]) {
+               last_ks_led[side] = want_ks;
+               midi_note(flx6_deck_layer[side], N_MODE_KEYSHIFT, want_ks ? 0x7F : 0x00);
+          }
+          if (want_ks)
+               flx6_send_keyshift_leds(side);
      }
      if (now - last_deckstate_ms >= 500) {
           last_deckstate_ms = now;
@@ -1850,6 +1996,8 @@ static void flx6_tick(void)
           midi_note(CH_DECK4, N_DECK_STATE, (flx6_deck_layer[1] == CH_DECK4) ? 0x7F : 0x00);
           midi_note(flx6_deck_layer[0], N_MODE_SMPL, g_sampler_mode[0] ? 0x7F : 0x00);
           midi_note(flx6_deck_layer[1], N_MODE_SMPL, g_sampler_mode[1] ? 0x7F : 0x00);
+          midi_note(flx6_deck_layer[0], N_MODE_KEYSHIFT, g_keyshift_mode[0] ? 0x7F : 0x00);
+          midi_note(flx6_deck_layer[1], N_MODE_KEYSHIFT, g_keyshift_mode[1] ? 0x7F : 0x00);
      }
 }
 

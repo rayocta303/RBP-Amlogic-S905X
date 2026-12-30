@@ -8,7 +8,13 @@ MOD_CONF="${RB_DEPLOY_ROOT:-/opt/rblive4}/mods.conf"
 
 # Default fallback if unset
 MOD_CORE="${MOD_CORE:-1}"
-CORE_LIB="/root/pdj/librx3_core.so"
+RX3_CORE="${RX3_CORE:-toolkit}"
+TOOLKIT_ENV="${RB_DEPLOY_ROOT:-/opt/rblive4}/toolkit.env"
+if [ "$RX3_CORE" = "toolkit" ] && [ -f "${RB_CHROOT:-/opt/rblive4/rbx3-run}/root/pdj/toolkit/librx3_core.so" ]; then
+    CORE_LIB="/root/pdj/toolkit/librx3_core.so"
+else
+    CORE_LIB="/root/pdj/librx3_core.so"
+fi
 CORE_FILE="${RB_CHROOT:-/opt/rblive4/rbx3-run}$CORE_LIB"
 
 MOD_ENV_ARGS=""
@@ -23,25 +29,23 @@ add_env() {
 }
 
 if [ "$MOD_CORE" = "1" ] && [ -f "$CORE_FILE" ]; then
-    # Inject librx3_core.so into RB_LD_PRELOAD if not already present
+    # librx3_core.so MUST go LAST in RB_LD_PRELOAD (constructors run in reverse
+    # order, so the toolkit hooks solveCoordToKey first).
     case ":$RB_LD_PRELOAD:" in
         *":$CORE_LIB:"*) ;;
         *)
-            # Place after crashcatch.so if present, or at beginning
-            case "$RB_LD_PRELOAD" in
-                /usr/lib/crashcatch.so:*)
-                    RB_LD_PRELOAD="/usr/lib/crashcatch.so:$CORE_LIB:${RB_LD_PRELOAD#/usr/lib/crashcatch.so:}"
-                    ;;
-                *)
-                    RB_LD_PRELOAD="$CORE_LIB:$RB_LD_PRELOAD"
-                    ;;
-            esac
+            RB_LD_PRELOAD="${RB_LD_PRELOAD:+$RB_LD_PRELOAD:}$CORE_LIB"
             ;;
     esac
 
-    # Custom tabs in performance view are moved to top header bar to prevent
-    # obscuring native ZOOM, GRID, STATUS and BEAT FX controls.
-    # Tab asset slots are disabled here so librx3_core leaves native tabs untouched.
+    # Source toolkit.env if staged by scripts/rk3399/toolkit/stage-toolkit.py
+    if [ "$RX3_CORE" = "toolkit" ] && [ -f "$TOOLKIT_ENV" ]; then
+        . "$TOOLKIT_ENV"
+        for _k in $(sed -n 's/^export \([A-Za-z0-9_]*\)=.*/\1/p' "$TOOLKIT_ENV"); do
+            eval "_v=\${$_k:-}"
+            add_env "$_k" "$_v"
+        done
+    fi
 
     # Pad Glyph Atlases
     add_env "RX3_PAD_ATLAS" "/root/pdj/rx3-glyph-atlas-dark.rgb565"
