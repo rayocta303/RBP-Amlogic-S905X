@@ -1,0 +1,14 @@
+{
+  "id": "track-ramcache",
+  "name": { "en": "TRACK RAM CACHE", "fr": "TRACK RAM CACHE" },
+  "description": { "en": "Caches playing tracks in RAM for USB/LINK unplug resilience.", "fr": "Cache les pistes en RAM." },
+  "firmwares": ["1.19", "1.20"],
+  "default": false,
+  "order": 107,
+  "runtime_directory": "track-ramcache",
+  "namespace": "track_ramcache",
+  "requires": ["core"],
+  "conflicts": [],
+  "category": "screen",
+  "build_files": ["rx3_track_ramcache_module.c"]
+}
