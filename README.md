@@ -29,6 +29,8 @@ This project is an independent standalone repository built with sincere apprecia
   Provided the foundational concept and base shims (`fbshim`, `knobshim`, `audioshim`, `crashcatch`), DirectFB 1.4 fbdev patches, and fake tsc2007 touch pipeline that initially demonstrated running `rbp` on Raspberry Pi 4B.
 * **[@dj_ventotto](https://www.instagram.com/dj_ventotto/)**:
   Creator of the advanced XDJ-RX3 performance modifications suite (`librx3_core.so`, real-time Stems separation, Harmonic Mixing / Keyshift, White Bright Theme, Custom BeatJump, and extended pad widgets).
+* **Hanif Bagus Saputra** (Instagram: [@unxchr](https://www.instagram.com/unxchr) · GitHub: [@rayocta303](https://github.com/rayocta303)):
+  Amlogic S905X port, DDJ-FLX6 4-channel mapping, Web Config & Sampler, 60 FPS NEON waveform optimization, and `track-ramcache` USB/LINK unplug resilience.
 
 ---
 
@@ -101,6 +103,8 @@ This project is an independent standalone repository built with sincere apprecia
 │   ├── 09-audio.md           # ALSA 4-channel audio pipeline & S24_3LE format
 │   ├── 25-amlogic-s905x.md   # Dedicated Amlogic S905X bring-up guide
 │   ├── 26-flx6-midi.md       # Pioneer DDJ-FLX6 (4-Ch) mapping documentation
+│   ├── 29-waveform-60fps.md  # 60 FPS NEON DirectFB blit & RBP_FRAME_US tweak
+│   ├── 30-track-ramcache.md  # Track RAM cache & fixed USB port mapping
 │   └── ...
 ├── scripts/
 │   ├── build-chroot.sh       # Assembles the soft-float ARM32 execution chroot
@@ -109,7 +113,8 @@ This project is an independent standalone repository built with sincere apprecia
 │   │   ├── start-rb.sh       # Main player execution supervisor & hotplug monitor
 │   │   ├── rblive4.service   # Systemd service unit for automated boot
 │   │   └── rb.conf           # System configuration file (Audio, Display, MIDI)
-│   ├── mods/                 # Upstream XDJ-RX3 mods (core, stems, theme, beatjump)
+│   ├── mods/                 # Upstream XDJ-RX3 mods + track-ramcache module
+│   │   └── track-ramcache/   # Full-track RAM cache for USB/LINK unplug resilience
 │   └── shims/                # Userland translation shims
 │       ├── fb_shim.c         # Framebuffer, shadow VSYNC blit, and touch capture
 │       ├── knob_shim.c       # USB MIDI sequencer → rbp keycode mapper
@@ -164,6 +169,8 @@ systemctl status rblive4
 * [**TUTORIAL.md** — Step-by-step Installation & Bring-up Guide](TUTORIAL.md)
 * [**docs/25-amlogic-s905x.md** — Amlogic S905X Hardware & Kernel Configuration](docs/25-amlogic-s905x.md)
 * [**docs/26-flx6-midi.md** — Pioneer DDJ-FLX6 (4-Ch) Control Surface Mapping](docs/26-flx6-midi.md)
+* [**docs/29-waveform-60fps.md** — 60 FPS NEON Waveform & DirectFB Blit](docs/29-waveform-60fps.md)
+* [**docs/30-track-ramcache.md** — Track RAM Cache & Fixed USB Port Mapping](docs/30-track-ramcache.md)
 * [**docs/09-audio.md** — ALSA 4-Channel Audio Engine & Low-Latency Tuning](docs/09-audio.md)
 * [**docs/06-display.md** — DirectFB fbdev Display Stack & Framebuffer Mechanics](docs/06-display.md)
 * [**docs/07-touch.md** — Touchscreen Translation & Fake tsc2007 Driver](docs/07-touch.md)

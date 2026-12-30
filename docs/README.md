@@ -44,5 +44,6 @@ Technical architectural specifications, bring-up manuals, hardware comparisons, 
 | 24 | [ui-layering-and-vnc](24-ui-layering-and-vnc.md) | Multi-plane DRM overlay layering, hardware compositing, and VNC pipeline |
 | 25 | [amlogic-s905x](25-amlogic-s905x.md) | **Primary Target:** Amlogic Meson GXL architecture, Armbian setup, 32-bit EL0 Support, and meson-drm |
 | 26 | [flx6-midi](26-flx6-midi.md) | **Primary Controller:** Pioneer DDJ-FLX6 (4-Ch) mapping, 720 PPR jog, 6 Beat FX racks, Sound Color FX |
-| 27 | [browse-and-waveform-mods](27-browse-and-waveform-mods.md) | UI enhancements: Touch Preview, Custom Columns, and Camelot notation |
 | 28 | [network-settings-overlay-plan](28-network-settings-overlay-plan.md) | Top-bar mod buttons (`KEY`, `STEMS`, `RMX`, `MODS`), Wi-Fi/BT strip, and SHORTCUT Theme card |
+| 29 | [waveform-60fps](29-waveform-60fps.md) | 60 FPS waveform & UI rendering via ARM NEON DirectFB blit and `RBP_FRAME_US` patch |
+| 30 | [track-ramcache](30-track-ramcache.md) | Track RAM cache (`track-ramcache`), USB/LINK unplug resilience, and fixed USB port mapping |
