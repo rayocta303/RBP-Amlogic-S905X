@@ -493,17 +493,41 @@ const char *settings_next_value(int row, const struct settings_state *S)
 
 /* ---------------------------------------------------------------- geometry */
 
+static int list_slot_for_row(int row)
+{
+    switch (row) {
+    case ST_ROW_MIXER:   return 0;
+    case ST_ROW_SHARE:   return 1;
+    case ST_ROW_ENCODE:  return 2;
+    case ST_ROW_POINTER: return 3;
+    case ST_ROW_DECK1:   return 4;
+    case ST_ROW_DECK2:   return 5;
+    default:             return -1;
+    }
+}
+
 int settings_row_at(int x, int y)
 {
+    static const int list_rows[SB_LIST_ROWS] = {
+        ST_ROW_MIXER, ST_ROW_SHARE, ST_ROW_ENCODE,
+        ST_ROW_POINTER, ST_ROW_DECK1, ST_ROW_DECK2
+    };
     int i;
 
+    if (y >= SB_USB_Y0 && y <= SB_USB_Y1) {
+        if (x >= SB_USB1_X0 && x <= SB_USB1_X1)
+            return ST_ROW_USB1;
+        if (x >= SB_USB2_X0 && x <= SB_USB2_X1)
+            return ST_ROW_USB2;
+        return 0;
+    }
     if (x < SB_ROW_X0 || x > SB_ROW_X1)
         return 0;
-    for (i = 0; i < SB_ROWS; i++) {
+    for (i = 0; i < SB_LIST_ROWS; i++) {
         int y0 = SB_ROW_TOP(i), y1 = y0 + SB_ROW_H - 1;
 
         if (y >= y0 && y <= y1)
-            return i + 1;
+            return list_rows[i];
     }
     return 0;
 }
@@ -514,6 +538,9 @@ int settings_value_at(int x, int y)
 
     if (!row)
         return 0;
+    /* Both USB eject cards are full-button targets for easy touch & 3s hold. */
+    if (row == ST_ROW_USB1 || row == ST_ROW_USB2)
+        return row;
     if (x < SB_VALUE_X0 || x > SB_VALUE_X1)
         return 0;                  /* the label half: the frame, and nothing else */
     return row;
@@ -521,7 +548,24 @@ int settings_value_at(int x, int y)
 
 void settings_row_rect(int row, int *x0, int *y0, int *x1, int *y1)
 {
-    if (row < 1 || row > SB_ROWS) {
+    int slot;
+
+    if (row == ST_ROW_USB1) {
+        if (x0) *x0 = SB_USB1_X0;
+        if (y0) *y0 = SB_USB_Y0;
+        if (x1) *x1 = SB_USB1_X1;
+        if (y1) *y1 = SB_USB_Y1;
+        return;
+    }
+    if (row == ST_ROW_USB2) {
+        if (x0) *x0 = SB_USB2_X0;
+        if (y0) *y0 = SB_USB_Y0;
+        if (x1) *x1 = SB_USB2_X1;
+        if (y1) *y1 = SB_USB_Y1;
+        return;
+    }
+    slot = list_slot_for_row(row);
+    if (slot < 0) {
         if (x0) *x0 = 0;
         if (y0) *y0 = 0;
         if (x1) *x1 = -1;
@@ -529,14 +573,21 @@ void settings_row_rect(int row, int *x0, int *y0, int *x1, int *y1)
         return;
     }
     if (x0) *x0 = SB_ROW_X0;
-    if (y0) *y0 = SB_ROW_TOP(row - 1);
+    if (y0) *y0 = SB_ROW_TOP(slot);
     if (x1) *x1 = SB_ROW_X1;
-    if (y1) *y1 = SB_ROW_TOP(row - 1) + SB_ROW_H - 1;
+    if (y1) *y1 = SB_ROW_TOP(slot) + SB_ROW_H - 1;
 }
 
 void settings_value_rect(int row, int *x0, int *y0, int *x1, int *y1)
 {
-    if (row < 1 || row > SB_ROWS) {
+    int slot;
+
+    if (row == ST_ROW_USB1 || row == ST_ROW_USB2) {
+        settings_row_rect(row, x0, y0, x1, y1);
+        return;
+    }
+    slot = list_slot_for_row(row);
+    if (slot < 0) {
         if (x0) *x0 = 0;
         if (y0) *y0 = 0;
         if (x1) *x1 = -1;
@@ -544,9 +595,9 @@ void settings_value_rect(int row, int *x0, int *y0, int *x1, int *y1)
         return;
     }
     if (x0) *x0 = SB_VALUE_X0;
-    if (y0) *y0 = SB_ROW_TOP(row - 1);
+    if (y0) *y0 = SB_ROW_TOP(slot);
     if (x1) *x1 = SB_VALUE_X1;
-    if (y1) *y1 = SB_ROW_TOP(row - 1) + SB_ROW_H - 1;
+    if (y1) *y1 = SB_ROW_TOP(slot) + SB_ROW_H - 1;
 }
 
 void settings_box_rect(int *x0, int *y0, int *x1, int *y1)

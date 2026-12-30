@@ -199,12 +199,35 @@ static void sp_row(const struct menu_view *v, const struct settings_state *S, in
 
     /* The row's own inclusive rect, drawn as the half-open rect the fill loops want. */
     {
-        int ry0 = SB_ROW_TOP(row - 1);
+        int rx0, ry0, rx1, ry1;
 
-        sp_rect(v, SB_ROW_X0, ry0, SB_ROW_X1 + 1, ry0 + SB_ROW_H, &fx0, &fy0, &fx1, &fy1);
+        settings_row_rect(row, &rx0, &ry0, &rx1, &ry1);
+        sp_rect(v, rx0, ry0, rx1 + 1, ry1 + 1, &fx0, &fy0, &fx1, &fy1);
     }
     sp_fill(v, fx0, fy0, fx1, fy1, face);
     sp_frame(v, fx0, fy0, fx1, fy1, ink);
+
+    if (row == ST_ROW_USB1 || row == ST_ROW_USB2) {
+        /* Large 2-column USB eject card: label centred on top, stick name centred below. */
+        int gap = 6;
+        int top_y = fy0 + ((fy1 - fy0) - (2 * MENU_FONT_LINE + gap)) / 2;
+        int bot_y = top_y + MENU_FONT_LINE + gap;
+        int lw = menu_text_width(label);
+        int lpen = fx0 + ((fx1 - fx0) - lw) / 2;
+        char clipped[ST_NAME_MAX + 1];
+        int vw, vpen;
+
+        if (lpen < fx0 + SP_LABEL_X) lpen = fx0 + SP_LABEL_X;
+        sp_text(v, lpen, top_y, label, face, ink, fx0 + 4, fx1 - 4);
+
+        settings_text_clip(settings_row_text(row, S), (fx1 - fx0) - 2 * SP_LABEL_X,
+                           clipped, (int)sizeof clipped);
+        vw = menu_text_width(clipped);
+        vpen = fx0 + ((fx1 - fx0) - vw) / 2;
+        if (vpen < fx0 + SP_LABEL_X) vpen = fx0 + SP_LABEL_X;
+        sp_text(v, vpen, bot_y, clipped, face, ink, fx0 + 4, fx1 - 4);
+        return;
+    }
 
     /* THE LABEL, LEFT-ALIGNED against the row's own left edge, and the value RIGHT-ALIGNED
      * against the mark. A centred pair would drift apart as the two strings changed
@@ -272,6 +295,8 @@ int settings_paint_ok(const struct menu_view *v)
      * pixel here. */
     if ((SB_ROW_H * v->dh) / SB_H < MENU_FONT_LINE + 2)
         return 0;
+    if ((SB_USB_H * v->dh) / SB_H < 2 * MENU_FONT_LINE + 8)
+        return 0;
 
     /* And every row has to hold its own label whole AND its WIDEST VALUE whole -- the
      * widest and not the one in force, so that a row whose value grew could never take the
@@ -279,16 +304,28 @@ int settings_paint_ok(const struct menu_view *v)
     for (i = 1; i <= SB_ROWS; i++) {
         const char *lab = settings_row_label(i);
         const char *val = settings_row_widest_value(i);
-        int lx0 = sp_fx(v, SB_ROW_X0), lx1 = sp_fx(v, SB_VALUE_X0);
-        int vx0 = sp_fx(v, SB_VALUE_X0), vx1 = sp_fx(v, SB_VALUE_X1 + 1);
-        int vpad = (SP_VALUE_RIGHT * v->dw) / SB_W;
 
         if (!lab || !val)
             return 0;
-        if (lx1 - lx0 < 2 * SP_LABEL_X + menu_text_width(lab))
-            return 0;
-        if (vx1 - vx0 < vpad + menu_text_width(val))
-            return 0;
+        if (i == ST_ROW_USB1 || i == ST_ROW_USB2) {
+            int rx0, ry0, rx1, ry1, fx0, fy0, fx1, fy1;
+
+            settings_row_rect(i, &rx0, &ry0, &rx1, &ry1);
+            sp_rect(v, rx0, ry0, rx1 + 1, ry1 + 1, &fx0, &fy0, &fx1, &fy1);
+            if (fx1 - fx0 < 2 * SP_LABEL_X + menu_text_width(lab))
+                return 0;
+            if (fx1 - fx0 < 2 * SP_LABEL_X + menu_text_width(val))
+                return 0;
+        } else {
+            int lx0 = sp_fx(v, SB_ROW_X0), lx1 = sp_fx(v, SB_VALUE_X0);
+            int vx0 = sp_fx(v, SB_VALUE_X0), vx1 = sp_fx(v, SB_VALUE_X1 + 1);
+            int vpad = (SP_VALUE_RIGHT * v->dw) / SB_W;
+
+            if (lx1 - lx0 < 2 * SP_LABEL_X + menu_text_width(lab))
+                return 0;
+            if (vx1 - vx0 < vpad + menu_text_width(val))
+                return 0;
+        }
     }
     return 1;
 }

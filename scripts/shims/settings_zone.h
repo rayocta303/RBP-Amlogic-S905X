@@ -118,11 +118,11 @@
  * 640 leaves 458 px of row for the label and 160 px for the value, against 129 and 107 --
  * test_settings.c pins both numbers rather than trusting this comment. */
 #define SB_W        640
-#define SB_H        553         /* 2*3 + 40 + 1 + 2*8 + 8*56 + 7*6, exactly */
+#define SB_H        499         /* 2*3 + 40 + 1 + 2*8 + 84 + 10 + 6*52 + 5*6, exactly */
 #define SB_X0       ((MZ_LOGICAL_W - SB_W) / 2)          /* 320 */
-#define SB_Y0       ((MZ_LOGICAL_H - SB_H) / 2)          /* 185 */
+#define SB_Y0       ((MZ_LOGICAL_H - SB_H) / 2)          /* 150 */
 #define SB_X1       (SB_X0 + SB_W - 1)                   /* 959 */
-#define SB_Y1       (SB_Y0 + SB_H - 1)                   /* 613 */
+#define SB_Y1       (SB_Y0 + SB_H - 1)                   /* 648 */
 
 /* The box's margin, inside it on all four sides -- PR_BORDER's number and its job, and
  * the box's own edge is the black bed -- the restyle of 2026-10-06 that took the frame off
@@ -131,7 +131,10 @@
 #define SB_PAD       8          /* between the margin and what it holds */
 #define SB_TITLE_H  40
 #define SB_RULE      1
-#define SB_ROW_H    56
+#define SB_USB_H    84          /* large 2-column USB eject buttons */
+#define SB_USB_GAP  10          /* gap between USB1 STOP and USB2 STOP */
+#define SB_SECTION_GAP 10       /* gap between USB eject row and other settings */
+#define SB_ROW_H    52
 #define SB_ROW_GAP   6
 
 #define SB_ROW_X0   (SB_X0 + SB_BORDER + SB_PAD)          /* 331 */
@@ -141,9 +144,17 @@
 #define SB_TITLE_Y1 (SB_TITLE_Y0 + SB_TITLE_H - 1)
 #define SB_RULE_Y   (SB_TITLE_Y1 + 1)
 
-/* Row i (0-based) top -- the arithmetic in one place, so the painter, the hit test and
- * the test cannot disagree about where a row is. */
-#define SB_ROW_TOP(i) (SB_RULE_Y + 1 + SB_PAD + (i) * (SB_ROW_H + SB_ROW_GAP))
+#define SB_USB_W    ((SB_ROW_X1 - SB_ROW_X0 + 1 - SB_USB_GAP) / 2) /* 304 */
+#define SB_USB_Y0   (SB_RULE_Y + 1 + SB_PAD)
+#define SB_USB_Y1   (SB_USB_Y0 + SB_USB_H - 1)
+#define SB_USB1_X0  (SB_ROW_X0)
+#define SB_USB1_X1  (SB_USB1_X0 + SB_USB_W - 1)
+#define SB_USB2_X0  (SB_USB1_X1 + 1 + SB_USB_GAP)
+#define SB_USB2_X1  (SB_ROW_X1)
+
+/* List row k (0-based, for the 6 non-USB settings) top. */
+#define SB_LIST_ROWS 6
+#define SB_ROW_TOP(k) (SB_USB_Y0 + SB_USB_H + SB_SECTION_GAP + (k) * (SB_ROW_H + SB_ROW_GAP))
 
 /* THE VALUE'S OWN RECT, at the right-hand end of the row -- the only part of a row a
  * press acts on. 160 px holds the widest value ("USB 1 & USB 2", 115 px measured) with the
