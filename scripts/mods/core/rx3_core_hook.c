@@ -961,7 +961,6 @@ static void draw_browse_fill(void *render, const void *model, unsigned int x1,
    (the layer's low byte is the window, as for every native fill here). It is drawn from one place,
    right after a stock image in the top-right of the bar on the player/browser screens
    (indicator_image_point). The text hooks only serve the diagnostic. */
-#include "ui/rx3_header_bar.h"
 static void indicator_rect(void *context, int x1, int y1, int x2, int y2, uint32_t rgb888)
 {
     const uint8_t *model = ((void **)context)[1];
@@ -973,7 +972,6 @@ static void draw_status_indicator(void *render, const void *model)
 {
     void *context[2] = { render, (void *)model };
     rx3_indicator_draw(indicator_rect, context, rx3_images.light_active());
-    rx3_header_bar_draw(indicator_rect, context, rx3_images.light_active(), rx3_header_progress());
 }
 /* netstatus-prova: big coloured squares from the module, per native window layer, and a log of
    which layers draw text and how often. Off unless the module turns it on. */
@@ -1521,7 +1519,7 @@ static void indicator_refresh_if_asked(void)
 }
 static void indicator_image_point(void *render, const uint8_t *image)
 {
-    if (!rx3_indicator_active() && !rx3_header_progress()) return;    /* nothing to draw: netstatus off, no theme line */
+    if (!rx3_indicator_active()) return;    /* nothing to draw: netstatus off */
     uint16_t box[4], layer;
     uint32_t id;
     static uint32_t seen_id[16];
@@ -1941,7 +1939,8 @@ static void refresh_performance_ui(void)
 {
     void *manager = ((void *(*)(void))GET_HMI_MANAGER)();
     void *glyphs[5] = {
-        performance_left_glyph, performance_right_glyph,
+        (overlay_panel || native_beatfx_selected) ? performance_left_glyph : 0,
+        (overlay_panel || native_beatfx_selected) ? performance_right_glyph : 0,
         left_tab_glyph, right_tab_glyph, stock_status_glyph
     };
     if(!overlay_panel) {
@@ -2136,7 +2135,8 @@ static int performance_tab_touch(int x, int y)
         return 1;
     } else if (!status &&
                point_in_rect(x, y, 1090, 432, 1179, 482)) {
-        restore_status();
+        if (overlay_panel || native_beatfx_selected)
+            restore_status();
         return 1;
     } else if (row_for_id(BEATFX_PANEL) && tab_assets_ready &&
                point_in_rect(x, y, 1181, 432, 1270, 482)) {
