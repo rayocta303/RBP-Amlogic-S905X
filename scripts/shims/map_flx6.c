@@ -1326,6 +1326,11 @@ static void flx6_startup(void)
      *(volatile uint32_t *)ADDR_MIXER_ROUTE_PLAYER1 = MIXER_ROUTE_INPUT1;
      klog("knobshim2: routed Mixer Ch1 -> Deck1, Ch2 -> Deck2\n");
 
+     send_rx_key(K_FILTER, OP_PRESS, 1, 0);
+     send_rx_key(K_FILTER, OP_RELEASE, 1, 0);
+     send_rx_key(K_FILTER, OP_PRESS, 2, 0);
+     send_rx_key(K_FILTER, OP_RELEASE, 2, 0);
+
      flx6_deck_layer[0] = CH_DECK1;
      flx6_deck_layer[1] = CH_DECK2;
 
@@ -1349,9 +1354,6 @@ static void flx6_startup(void)
      send_rx_key_f(K_XFADER, OP_VALUE, CH_GLOBAL, flx6_knobs.xfader, (float)flx6_knobs.xfader / 1023.0f);
      send_rx_key_f(K_HPMIX, OP_VALUE, CH_GLOBAL, flx6_knobs.hpmix, (float)flx6_knobs.hpmix / 1023.0f);
      send_rx_key_f(K_HPLEVEL, OP_VALUE, CH_GLOBAL, flx6_knobs.hplevel, (float)flx6_knobs.hplevel / 1023.0f);
-
-     /* Seed active Sound Color FX */
-     flx6_select_cfx_slot(flx6_active_cfx_slot);
 
      /* Seed active Beat FX parameters into RBP (Type, Channel, Depth) */
      int asel = flx6_active_slot;
