@@ -21,11 +21,6 @@ MOD_ENV_ARGS=""
 
 add_env() {
     export "$1=$2"
-    if [ -z "$MOD_ENV_ARGS" ]; then
-        MOD_ENV_ARGS="$1=$2"
-    else
-        MOD_ENV_ARGS="$MOD_ENV_ARGS $1=$2"
-    fi
 }
 
 if [ "$MOD_CORE" = "1" ] && [ -f "$CORE_FILE" ]; then
@@ -45,6 +40,19 @@ if [ "$MOD_CORE" = "1" ] && [ -f "$CORE_FILE" ]; then
             eval "_v=\${$_k:-}"
             add_env "$_k" "$_v"
         done
+    fi
+
+    # Build RX3_RUNTIME_MODULE_SET ("<on>|<off>") for rx3-toolkit modules
+    if [ -z "${RX3_RUNTIME_MODULE_SET:-}" ]; then
+        _tk_on=""
+        _tk_off=""
+        [ "${MOD_KEYSHIFT:-1}" = "1" ] && _tk_on="$_tk_on keyshift" || _tk_off="$_tk_off keyshift"
+        [ "${MOD_KEY_SYNC:-1}" = "1" ] && _tk_on="$_tk_on key-sync" || _tk_off="$_tk_off key-sync"
+        [ "${MOD_KEY_MATCH:-1}" = "1" ] && _tk_on="$_tk_on key-match" || _tk_off="$_tk_off key-match"
+        [ "${MOD_STEMS:-1}" = "1" ] && _tk_on="$_tk_on stems" || _tk_off="$_tk_off stems"
+        [ "${MOD_BROWSE_COLUMNS:-1}" = "1" ] && _tk_on="$_tk_on browse-columns" || _tk_off="$_tk_off browse-columns"
+        [ "${MOD_SEARCH_LATIN:-1}" = "1" ] && _tk_on="$_tk_on search-latin" || _tk_off="$_tk_off search-latin"
+        add_env "RX3_RUNTIME_MODULE_SET" "${_tk_on# }|${_tk_off# }"
     fi
 
     # Pad Glyph Atlases
