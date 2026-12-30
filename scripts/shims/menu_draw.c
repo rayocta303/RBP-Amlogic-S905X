@@ -972,12 +972,12 @@ static int menu_settings_ph(void)
 
 static int menu_settings_bx(void)
 {
-    return g.fb_bx + (g.view.dw - menu_settings_pw()) / 2;
+    return g.fb_bx + (SB_X0 * g.view.dw) / MZ_LOGICAL_W;
 }
 
 static int menu_settings_by(void)
 {
-    return g.fb_by + (g.view.dh - menu_settings_ph()) / 2;
+    return g.fb_by + (SB_Y0 * g.view.dh) / MZ_LOGICAL_H;
 }
 
 static void menu_settings_buf_view(struct menu_view *sv, void *buf)

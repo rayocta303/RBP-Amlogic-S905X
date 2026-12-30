@@ -280,7 +280,7 @@ static int open_state;
 static int opacity_idx = 1; /* default 85% so waveform hints remain visible */
 static const int opacity_levels[] = { 255, 217, 179, 140, 102 };
 static const char *const opacity_labels[] = {
-    "OPACITY 100%", "OPACITY 85%", "OPACITY 70%", "OPACITY 55%", "OPACITY 40%"
+    "OPACITY: 100", "OPACITY: 85", "OPACITY: 70", "OPACITY: 55", "OPACITY: 40"
 };
 #define ST_OPACITY_COUNT ((int)(sizeof(opacity_levels) / sizeof(opacity_levels[0])))
 
