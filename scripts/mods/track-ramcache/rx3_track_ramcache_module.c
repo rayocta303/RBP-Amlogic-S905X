@@ -35,7 +35,7 @@
 /* rbp 1.20 PlayEngine::unload & PlayEngine::stopReader */
 #define ADDR_PLAYENGINE_UNLOAD      ((unsigned long)0x0005d2bcu)
 #define ADDR_PLAYENGINE_STOPREADER  ((unsigned long)0x0005d338u)
-static const uint8_t unload_guard[8]     = {0x02, 0x10, 0x51, 0xe3, 0x08, 0x40, 0x2d, 0xe9};
+static const uint8_t unload_guard[8]     = {0x02, 0x00, 0x51, 0xe3, 0x08, 0x40, 0x2d, 0xe9};
 static const uint8_t stopreader_guard[8] = {0x0c, 0xc0, 0x90, 0xe5, 0x10, 0x00, 0x90, 0xe5};
 
 typedef int     (*open_fn)(const char *, int, ...);
