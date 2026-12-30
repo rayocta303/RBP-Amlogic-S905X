@@ -37,7 +37,6 @@
 #include <math.h>
 #include <pthread.h>
 #include <unistd.h>
-#include <sys/stat.h>
 #include <link.h>
 #include <elf.h>
 #include <fcntl.h>
@@ -1991,10 +1990,9 @@ static void flx6_tick(void)
      }
      if (now - last_deckstate_ms >= 500) {
           last_deckstate_ms = now;
-          static time_t last_fx_mtime = 0;
-          struct stat fx_st;
-          if (stat("/run/rblive4/flx6_fx.conf", &fx_st) == 0 && fx_st.st_mtime != last_fx_mtime) {
-               last_fx_mtime = fx_st.st_mtime;
+          static int fx_reload_div = 0;
+          if (++fx_reload_div >= 2) {
+               fx_reload_div = 0;
                flx6_load_fx_config();
           }
           midi_note(CH_DECK1, N_DECK_STATE, (flx6_deck_layer[0] == CH_DECK1) ? 0x7F : 0x00);
