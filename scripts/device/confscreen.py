@@ -2056,6 +2056,8 @@ def render(conf, pid, frames, rate, facts, services, switches, depth, req_host="
                               ("sampler", "sampler"),
                               ("network", "network")):
             a('<a href="#%s">%s</a>' % (anchor, esc(label)))
+        a('<a href="/colorfx">color fx</a>')
+        a('<a href="/beatfx">beat fx</a>')
         a("</nav><main id=main>")
 
     a('<div id=data1>')
@@ -2427,66 +2429,6 @@ def render(conf, pid, frames, rate, facts, services, switches, depth, req_host="
     else:
         a("%s (%s)" % ("THRU" if xf_en == 0 else "ON", "Reverse" if xf_rev else "Normal"))
     a('</td><td class=h>THRU disables crossfader</td></tr></table>')
-
-    fx_cfg = flx6_fx_read()
-    a('<section id=fxconfig style="margin-top:16px">')
-    a('<h2>FX Rack &amp; Color FX (DDJ-FLX6)</h2>')
-    a('<p class=note>Atur mapping <b>Sound Color FX</b> (SHIFT + Headphone CUE) dan <b>Beat FX Rack 1 &amp; 2</b>. Perubahan langsung aktif tanpa restart.</p>')
-    if auth["writes"]:
-        a('<form method=post action=/fx_config>')
-    a('<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:12px">')
-    a('<div><h3 style="margin:6px 0">Sound Color FX (SHIFT + CUE)</h3><table>')
-    cfx_labels = (
-        "Slot 1 (SHIFT + CUE 3)",
-        "Slot 2 (SHIFT + CUE 2)",
-        "Slot 3 (SHIFT + CUE 1)",
-        "Slot 4 (SHIFT + CUE 4)",
-    )
-    for i, lbl in enumerate(cfx_labels):
-        cur_c = fx_cfg["cfx"][i]
-        a('<tr><td class=k>%s</td><td class=v>' % esc(lbl))
-        if auth["writes"]:
-            opts = "".join('<option value="%s"%s>%s</option>'
-                           % (esc(k), " selected" if k == cur_c else "", esc(name))
-                           for k, name in CFX_OPTIONS)
-            a('<select name="cfx%d">%s</select>' % (i + 1, opts))
-        else:
-            a(esc(dict(CFX_OPTIONS).get(cur_c, cur_c)))
-        a('</td></tr>')
-    a('</table></div>')
-
-    for rack_idx, (rack_title, slot_range) in enumerate((
-        ("Beat FX Rack 1 (FX1)", range(0, 3)),
-        ("Beat FX Rack 2 (FX2)", range(3, 6)),
-    )):
-        a('<div><h3 style="margin:6px 0">%s</h3><table>' % esc(rack_title))
-        for s_idx in slot_range:
-            cur_t, cur_ch = fx_cfg["bfx"][s_idx]
-            slot_num = s_idx + 1
-            a('<tr><td class=k>Slot %d</td><td class=v style="white-space:nowrap">' % slot_num)
-            if auth["writes"]:
-                t_opts = "".join('<option value="%d"%s>%s</option>'
-                                 % (tid, " selected" if tid == cur_t else "", esc(tname))
-                                 for tid, tname in BFX_TYPES)
-                c_opts = "".join('<option value="%d"%s>%s</option>'
-                                 % (cid, " selected" if cid == cur_ch else "", esc(cname))
-                                 for cid, cname in BFX_CHANNELS)
-                a('<select name="bfx%d_type">%s</select> '
-                  '<select name="bfx%d_ch">%s</select>'
-                  % (slot_num, t_opts, slot_num, c_opts))
-            else:
-                a("%s (%s)" % (esc(dict(BFX_TYPES).get(cur_t, str(cur_t))),
-                               esc(dict(BFX_CHANNELS).get(cur_ch, str(cur_ch)))))
-            a('</td></tr>')
-        a('</table></div>')
-    a('</div>')
-    if auth["writes"]:
-        a('<div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap">'
-          '<button type=submit name=action value=save class=cur>Save FX Config</button>'
-          '<button type=submit name=action value=reset>Reset Default</button>'
-          '</div></form>')
-    a('</section>')
-
     render_settings(a, conf, "rbp", auth)
     # The depth pair is the one reading that spans two sources -- the lie in the conf and the
     # word inside the deployed player -- so it is not a row in either schema group. Shown,
@@ -2558,6 +2500,97 @@ def render(conf, pid, frames, rate, facts, services, switches, depth, req_host="
         # password -- which is the shape a footer takes when it has nothing of its own to say.
         a(POLL_JS)
         a("</body></html>")
+    return "".join(h)
+
+
+def render_fx_subpage(kind, auth):
+    title = "Sound Color FX" if kind == "colorfx" else "Beat FX Rack"
+    fx_cfg = flx6_fx_read()
+    h = []
+    a = h.append
+    a("<!doctype html><html lang=en><head><meta charset=utf-8>")
+    a('<meta name=viewport content="width=device-width,initial-scale=1">')
+    a("<title>%s - %s</title><style>%s</style></head><body>" % (esc(hostname()), esc(title), CSS))
+    a("<h1>%s &mdash; %s</h1>" % (esc(hostname()), esc(title)))
+    a('<div class=sub><span>page %d &middot; %s</span></div>' % (PORT, esc(time.strftime("%H:%M:%S"))))
+    if auth.get("flash"):
+        a('<div class="flash%s">%s</div>'
+          % (" bad" if auth["flash"].startswith("FAILED") else "", esc(auth["flash"])))
+    a('<div id=layout><nav id=nav><b>%s</b>' % esc(hostname()))
+    a('<a href="/">status / home</a>')
+    a('<a href="/colorfx"%s>color fx</a>' % (' class=cur' if kind == "colorfx" else ""))
+    a('<a href="/beatfx"%s>beat fx</a>' % (' class=cur' if kind == "beatfx" else ""))
+    a('</nav><main id=main>')
+
+    if kind == "colorfx":
+        a('<section><h2>Sound Color FX (DDJ-FLX6)</h2>')
+        a('<p class=note>Pilih efek Color FX untuk masing-masing slot <b>SHIFT + Headphone CUE</b>. Perubahan langsung aktif tanpa restart.</p>')
+        if auth["writes"]:
+            a('<form method=post action=/colorfx>')
+        a('<table>')
+        cfx_labels = (
+            ("Slot 1 (SHIFT + CUE 3)", "Tombol Headphone CUE 3 saat menahan SHIFT"),
+            ("Slot 2 (SHIFT + CUE 2)", "Tombol Headphone CUE 2 saat menahan SHIFT"),
+            ("Slot 3 (SHIFT + CUE 1)", "Tombol Headphone CUE 1 saat menahan SHIFT"),
+            ("Slot 4 (SHIFT + CUE 4)", "Tombol Headphone CUE 4 saat menahan SHIFT"),
+        )
+        for i, (lbl, hint) in enumerate(cfx_labels):
+            cur_c = fx_cfg["cfx"][i]
+            a('<tr><td class=k>%s</td><td class=v>' % esc(lbl))
+            if auth["writes"]:
+                opts = "".join('<option value="%s"%s>%s</option>'
+                               % (esc(k), " selected" if k == cur_c else "", esc(name))
+                               for k, name in CFX_OPTIONS)
+                a('<select name="cfx%d">%s</select>' % (i + 1, opts))
+            else:
+                a(esc(dict(CFX_OPTIONS).get(cur_c, cur_c)))
+            a('</td><td class=h>%s</td></tr>' % esc(hint))
+        a('</table>')
+        if auth["writes"]:
+            a('<div style="margin-top:12px;display:flex;gap:8px;flex-wrap:wrap">'
+              '<button type=submit name=action value=save class=cur>Save Color FX</button>'
+              '<button type=submit name=action value=reset>Reset Default</button>'
+              '</div></form>')
+        a('</section>')
+    else:
+        a('<section><h2>Beat FX Rack 1 &amp; 2 (DDJ-FLX6)</h2>')
+        a('<p class=note>Atur tipe efek dan channel target untuk <b>FX Rack 1 (FX1)</b> dan <b>FX Rack 2 (FX2)</b>. Perubahan langsung aktif tanpa restart.</p>')
+        if auth["writes"]:
+            a('<form method=post action=/beatfx>')
+        a('<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:14px">')
+        for rack_title, slot_range in (
+            ("Beat FX Rack 1 (FX1 — Slots 1-3)", range(0, 3)),
+            ("Beat FX Rack 2 (FX2 — Slots 4-6)", range(3, 6)),
+        ):
+            a('<div><h3 style="margin:6px 0">%s</h3><table>' % esc(rack_title))
+            for s_idx in slot_range:
+                cur_t, cur_ch = fx_cfg["bfx"][s_idx]
+                slot_num = s_idx + 1
+                a('<tr><td class=k>Slot %d</td><td class=v style="white-space:nowrap">' % slot_num)
+                if auth["writes"]:
+                    t_opts = "".join('<option value="%d"%s>%s</option>'
+                                     % (tid, " selected" if tid == cur_t else "", esc(tname))
+                                     for tid, tname in BFX_TYPES)
+                    c_opts = "".join('<option value="%d"%s>%s</option>'
+                                     % (cid, " selected" if cid == cur_ch else "", esc(cname))
+                                     for cid, cname in BFX_CHANNELS)
+                    a('<select name="bfx%d_type">%s</select> '
+                      '<select name="bfx%d_ch">%s</select>'
+                      % (slot_num, t_opts, slot_num, c_opts))
+                else:
+                    a("%s (%s)" % (esc(dict(BFX_TYPES).get(cur_t, str(cur_t))),
+                                   esc(dict(BFX_CHANNELS).get(cur_ch, str(cur_ch)))))
+                a('</td></tr>')
+            a('</table></div>')
+        a('</div>')
+        if auth["writes"]:
+            a('<div style="margin-top:12px;display:flex;gap:8px;flex-wrap:wrap">'
+              '<button type=submit name=action value=save class=cur>Save Beat FX</button>'
+              '<button type=submit name=action value=reset>Reset Default</button>'
+              '</div></form>')
+        a('</section>')
+
+    a('</main></div></body></html>')
     return "".join(h)
 
 
@@ -2640,6 +2673,10 @@ class Handler(BaseHTTPRequestHandler):
         path = self.path.split("?", 1)[0]
         if path in ("/", "/index.html", "/status"):
             self._send(200, self.page())
+        elif path == "/colorfx":
+            self._send(200, render_fx_subpage("colorfx", {"flash": take_flash(), "writes": True}))
+        elif path == "/beatfx":
+            self._send(200, render_fx_subpage("beatfx", {"flash": take_flash(), "writes": True}))
         elif path == "/data":
             # The live halves, for the page's own poll. Never a full document: this is what
             # the browser swaps into #data1/#data2 so a refresh does not reload the page.
@@ -2731,6 +2768,10 @@ class Handler(BaseHTTPRequestHandler):
             self._xfader(form)
         elif path == "/fx_config":
             self._fx_config(form)
+        elif path == "/colorfx":
+            self._colorfx(form)
+        elif path == "/beatfx":
+            self._beatfx(form)
         else:
             self._send(404, self._msg("no such page here",
                                       'Try <a href="/">/</a> instead.'))
@@ -3059,6 +3100,39 @@ class Handler(BaseHTTPRequestHandler):
         ok, msg = xfader_write(form.get("mode", "").strip())
         set_flash(("crossfader: " if ok else "FAILED: ") + msg)
         self._redirect("/#rbpsettings")
+
+    def _colorfx(self, form):
+        cur = flx6_fx_read()
+        action = form.get("action", "save").strip()
+        if action == "reset":
+            cfx = list(_FX_DEFAULT_CFX)
+        else:
+            cfx = [form.get("cfx%d" % i, cur["cfx"][i - 1]).strip().lower() for i in range(1, 5)]
+        ok, msg = flx6_fx_write(cfx, cur["bfx"])
+        set_flash(("Color FX: " if ok else "FAILED: ") + msg)
+        self._redirect("/colorfx")
+
+    def _beatfx(self, form):
+        cur = flx6_fx_read()
+        action = form.get("action", "save").strip()
+        if action == "reset":
+            bfx = list(_FX_DEFAULT_BFX)
+        else:
+            bfx = []
+            for i in range(1, 7):
+                dt, dch = cur["bfx"][i - 1]
+                try:
+                    t = int(form.get("bfx%d_type" % i, str(dt)))
+                except ValueError:
+                    t = -1
+                try:
+                    ch = int(form.get("bfx%d_ch" % i, str(dch)))
+                except ValueError:
+                    ch = -1
+                bfx.append((t, ch))
+        ok, msg = flx6_fx_write(cur["cfx"], bfx)
+        set_flash(("Beat FX: " if ok else "FAILED: ") + msg)
+        self._redirect("/beatfx")
 
     def _fx_config(self, form):
         action = form.get("action", "save").strip()
