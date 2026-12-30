@@ -83,6 +83,8 @@ LABEL2=/tmp/udev_usb2.label
 UUID2=/tmp/udev_usb2.uuid
 
 SLOT_COUNT=2
+RB_USB1_PORT="${RB_USB1_PORT:-1-1.2}"
+RB_USB2_PORT="${RB_USB2_PORT:-1-1.3}"
 LOG="${RB_LOG_DIR:-$RB_DEPLOY_ROOT/log}/usbwatch.log"
 PIDFILE=/tmp/usbwatch.pid
 POLL="${USBWATCH_POLL:-${RB_USB_POLL_S:-2}}"
@@ -249,6 +251,20 @@ dev_exported() {
     return 1
 }
 
+dev_port_slot() {
+    _dps_dev=$1
+    case "$_dps_dev" in
+        sd*[0-9]) _dps_base=${_dps_dev%%[0-9]*} ;;
+        *)        _dps_base=$_dps_dev ;;
+    esac
+    _dps_sys=$(readlink -f "/sys/block/$_dps_base" 2>/dev/null) || { echo 0; return 0; }
+    case "$_dps_sys" in
+        *"/$RB_USB1_PORT/"*|*"/$RB_USB1_PORT:"*) echo 1; return 0 ;;
+        *"/$RB_USB2_PORT/"*|*"/$RB_USB2_PORT:"*) echo 2; return 0 ;;
+    esac
+    echo 0
+}
+
 assign_slots() {
     cands=$(list_media_sds)
     candline=$(echo "$cands" | tr '\n' ' ')
@@ -266,38 +282,39 @@ assign_slots() {
         ASSIGN_TRIES=0
     fi
 
-    # Sticky, and evaluated slot 1 first -- that ordering is what makes a lone
-    # stick USB1 rather than USB2. A device that held a slot keeps it while it is
-    # present; a free slot is filled by the first export-bearing candidate that is
-    # not the other slot's holder. So pulling the first stick empties USB1 and
-    # leaves the second exactly where it was, while plugging a new one in beside a
-    # lone second-slot stick fills USB1.
     prev1=$slot1
     prev2=$slot2
 
     slot1=""
-    if dev_exported "$prev1"; then
-        slot1=$prev1
-    else
-        for d in $cands; do
-            [ "$d" = "$prev2" ] && continue
-            dev_exported "$d" || continue
-            slot1=$d
-            break
-        done
-    fi
-
     slot2=""
-    if [ "$prev2" != "$slot1" ] && dev_exported "$prev2"; then
-        slot2=$prev2
-    else
-        for d in $cands; do
-            [ "$d" = "$slot1" ] && continue
-            dev_exported "$d" || continue
-            slot2=$d
-            break
-        done
+
+    # 1. Fixed physical port assignment first (Port 1 -> USB1, Port 2 -> USB2)
+    for d in $cands; do
+        p=$(dev_port_slot "$d")
+        if [ "$p" = "1" ] && [ -z "$slot1" ]; then
+            dev_exported "$d" && slot1=$d
+        elif [ "$p" = "2" ] && [ -z "$slot2" ]; then
+            dev_exported "$d" && slot2=$d
+        fi
+    done
+
+    # 2. Fallback only for unmapped/virtual devices (dev_port_slot == 0)
+    if [ -z "$slot1" ] && [ -n "$prev1" ] && [ "$(dev_port_slot "$prev1")" = "0" ] && dev_exported "$prev1"; then
+        slot1=$prev1
     fi
+    if [ -z "$slot2" ] && [ -n "$prev2" ] && [ "$prev2" != "$slot1" ] && [ "$(dev_port_slot "$prev2")" = "0" ] && dev_exported "$prev2"; then
+        slot2=$prev2
+    fi
+    for d in $cands; do
+        [ "$(dev_port_slot "$d")" = "0" ] || continue
+        [ "$d" = "$slot1" ] || [ "$d" = "$slot2" ] && continue
+        dev_exported "$d" || continue
+        if [ -z "$slot1" ]; then
+            slot1=$d
+        elif [ -z "$slot2" ]; then
+            slot2=$d
+        fi
+    done
 }
 
 # --- tell rbp about a USB event (FIFO; rbp holds it open O_RDWR) -------------
