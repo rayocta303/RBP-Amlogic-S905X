@@ -72,6 +72,8 @@ void me_set_channel_fader_curve(int input, int curve);
 int me_get_channel_fader_curve(int input);
 int rbp_util_ch_fader_curve(void);
 void rbp_set_util_ch_fader_curve(int curve);
+void me_set_cfx_type(int type);
+int me_get_cfx_type(int idx);
 
 /* The per-deck ui::PlayerInnards, and the beat-loop knob's way in. The cursor
  * (which loop length is selected) is ours: rbp has no delta handler for the

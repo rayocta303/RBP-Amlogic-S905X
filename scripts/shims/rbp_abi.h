@@ -381,8 +381,8 @@
 #define K_DUBECHO    0x50a2    /* Sound Color FX: Dub Echo button */
 #define K_SWEEP      0x50a3    /* Sound Color FX: Sweep button */
 #define K_NOISE      0x50a4    /* Sound Color FX: Noise button */
-#define K_SPACE      0x50a5    /* Sound Color FX: Space button */
-#define K_CRUSH      0x50a1    /* Sound Color FX: Crush button */
+#define K_SPACE      0x50a1    /* Sound Color FX: Space button */
+#define K_CRUSH      0x50a5    /* Sound Color FX: Crush button */
 #define K_BFXTYPE    0x448b    /* Beat FX Type Select (0=Delay, 1=Echo, etc.) */
 #define K_BFXCH      0x448c    /* Beat FX Channel Assign (5 = MASTER) */
 #define BFX_CH_MASTER 5
@@ -431,6 +431,8 @@
 #define ME_GET_CROSSFADER        0x00056fd4UL   /* MixerEngine::getCrossFader() -> float */
 #define ME_SET_CROSSFADER_CURVE  0x00056fe8UL   /* MixerEngine::setCrossFaderCurve(EnCrossFaderCurve) */
 #define ME_GET_CROSSFADER_CURVE  0x00056ff8UL   /* MixerEngine::getCrossFaderCurve() -> int */
+#define ME_SET_CFX_TYPE          0x000573c4UL   /* MixerEngine::setSoundColorFxType(EnMixerInput, EnSoundColorFxType) */
+#define ME_GET_CFX_TYPE          0x00057408UL   /* MixerEngine::getSoundColorFxType(EnMixerInput) -> int */
 #define ME_SET_CROSSFADER_ASSIGN 0x00057008UL   /* MixerEngine::setCrossFaderAssign(EnMixerInput, EnCrossFaderAssign) */
 #define ME_GET_CROSSFADER_ASSIGN 0x0005704cUL   /* MixerEngine::getCrossFaderAssign(EnMixerInput) -> int */
 

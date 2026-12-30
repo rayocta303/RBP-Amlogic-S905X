@@ -325,6 +325,30 @@ int rbp_util_ch_fader_curve(void)
      return ((int (*)(void))ADDR_UIGETUTILCHFADERCURVE)();
 }
 
+void me_set_cfx_type(int type)
+{
+     void *engine = mixer_engine();
+     if (!engine)
+          return;
+     for (int idx = 0; idx < 2; idx++) {
+          int input = me_channel_input(engine, idx);
+          if (input >= 0)
+               ((void (*)(void *, int, int))ME_SET_CFX_TYPE)(engine, input, type);
+     }
+}
+
+int me_get_cfx_type(int idx)
+{
+     void *engine = mixer_engine();
+     int input;
+     if (!engine)
+          return -1;
+     input = me_channel_input(engine, idx);
+     if (input < 0)
+          return -1;
+     return ((int (*)(void *, int))ME_GET_CFX_TYPE)(engine, input);
+}
+
 void rbp_set_util_ch_fader_curve(int curve)
 {
      ((void (*)(int))ADDR_UISETUTILCHFADERCURVE)(curve);
