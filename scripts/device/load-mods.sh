@@ -45,14 +45,21 @@ if [ "$MOD_CORE" = "1" ] && [ -f "$CORE_FILE" ]; then
     # Build RX3_RUNTIME_MODULE_SET ("<on>|<off>") for rx3-toolkit modules
     if [ -z "${RX3_RUNTIME_MODULE_SET:-}" ]; then
         _tk_on=""
-        _tk_off=""
+        _tk_off="samples"
         [ "${MOD_KEYSHIFT:-1}" = "1" ] && _tk_on="$_tk_on keyshift" || _tk_off="$_tk_off keyshift"
         [ "${MOD_KEY_SYNC:-1}" = "1" ] && _tk_on="$_tk_on key-sync" || _tk_off="$_tk_off key-sync"
         [ "${MOD_KEY_MATCH:-1}" = "1" ] && _tk_on="$_tk_on key-match" || _tk_off="$_tk_off key-match"
+        [ "${MOD_EFFECTIVE_KEY:-1}" = "1" ] && _tk_on="$_tk_on effective-key" || _tk_off="$_tk_off effective-key"
         [ "${MOD_STEMS:-1}" = "1" ] && _tk_on="$_tk_on stems" || _tk_off="$_tk_off stems"
         [ "${MOD_BROWSE_COLUMNS:-1}" = "1" ] && _tk_on="$_tk_on browse-columns" || _tk_off="$_tk_off browse-columns"
         [ "${MOD_SEARCH_LATIN:-1}" = "1" ] && _tk_on="$_tk_on search-latin" || _tk_off="$_tk_off search-latin"
-        add_env "RX3_RUNTIME_MODULE_SET" "${_tk_on# }|${_tk_off# }"
+        [ "${MOD_THEME_WHITE:-1}" = "1" ] && _tk_on="$_tk_on theme-white" || _tk_off="$_tk_off theme-white"
+        [ "${MOD_BEATFX_EQ:-1}" = "1" ] && _tk_on="$_tk_on beatfx-eq" || _tk_off="$_tk_off beatfx-eq"
+        [ "${MOD_TOUCH_CUE:-1}" = "1" ] && _tk_on="$_tk_on touch-cue" || _tk_off="$_tk_off touch-cue"
+        [ "${MOD_ASSHOLE_MODE:-1}" = "1" ] && _tk_on="$_tk_on asshole-mode" || _tk_off="$_tk_off asshole-mode"
+        [ "${MOD_NOW_PLAYING:-1}" = "1" ] && _tk_on="$_tk_on now-playing" || _tk_off="$_tk_off now-playing"
+        [ "${MOD_LOGO:-0}" = "1" ] && _tk_on="$_tk_on logo" || _tk_off="$_tk_off logo"
+        add_env "RX3_RUNTIME_MODULE_SET" "${_tk_on# }|$_tk_off"
     fi
 
     # Pad Glyph Atlases
