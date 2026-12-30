@@ -386,7 +386,7 @@ FBSHIM_OBJS := fb_shim.o tscfake.o pointsrc.o point_xform.o touch_zone.o \
                deckbadge_zone.o deckbadge_paint.o deckbadge_plane.o bpmbox_zone.o \
                settings_zone.o settings_paint.o \
                controllers.o usb_devices.o \
-               vidmask.o ui_overlay.o
+               vidmask.o ui_overlay.o dfb_accel.o
 # controllers.o and usb_devices.o are here for ONE question the settings panel asks:
 # whether a recognised digital mixer is on the USB bus, which is what makes the MIXER
 # ROUTE row operable ("refuse the tap", settings_zone.h). It is the same pair audioshim.so
@@ -413,8 +413,11 @@ fbshim.so: $(FBSHIM_OBJS) rbp_key.o fader_state.o rbp_transport.o pitch_state.o 
            keylog.h keylog_state.h \
            $(COMPAT)/libc_nonshared.a $(COMPAT)/libpthread_nonshared.a
 	$(CC) $(CFLAGS) -shared -o $@ $(FBSHIM_OBJS) rbp_key.o fader_state.o \
-	    rbp_transport.o pitch_state.o keylog.o keylog_state.o compat_glibc.o -lpthread -lrt -lm -lc \
+	    rbp_transport.o pitch_state.o keylog.o keylog_state.o compat_glibc.o -lpthread -lrt -lm -ldl -lc \
 	    $(LDFLAGS)
+
+dfb_accel.o: dfb_accel.c
+	$(CC) $(CFLAGS) -march=armv7-a -mfloat-abi=softfp -mfpu=neon -c -o $@ $<
 
 fb_shim.o: fb_shim.c pointsrc.h $(FBSHIM_HDRS)
 tscfake.o: tscfake.c tscfake.h pointsrc.h
