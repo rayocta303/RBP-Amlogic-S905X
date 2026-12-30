@@ -84,7 +84,7 @@ UUID2=/tmp/udev_usb2.uuid
 
 SLOT_COUNT=2
 RB_USB1_PORT="${RB_USB1_PORT:-1-1.2}"
-RB_USB2_PORT="${RB_USB2_PORT:-1-1.3}"
+RB_USB2_PORT="${RB_USB2_PORT:-1-2}"
 LOG="${RB_LOG_DIR:-$RB_DEPLOY_ROOT/log}/usbwatch.log"
 PIDFILE=/tmp/usbwatch.pid
 POLL="${USBWATCH_POLL:-${RB_USB_POLL_S:-2}}"
@@ -259,7 +259,7 @@ dev_port_slot() {
     esac
     _dps_sys=$(readlink -f "/sys/block/$_dps_base" 2>/dev/null) || { echo 0; return 0; }
     case "$_dps_sys" in
-        *"/$RB_USB1_PORT/"*|*"/$RB_USB1_PORT:"*) echo 1; return 0 ;;
+        *"/$RB_USB1_PORT/"*|*"/$RB_USB1_PORT:"*|*"/1-1.3/"*|*"/1-1.3:"*) echo 1; return 0 ;;
         *"/$RB_USB2_PORT/"*|*"/$RB_USB2_PORT:"*) echo 2; return 0 ;;
     esac
     echo 0

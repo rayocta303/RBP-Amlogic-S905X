@@ -76,14 +76,14 @@ static struct deck_ram_cache deck_cache[2];
 static struct tracked_fd fd_table[RC_MAX_FDS];
 static volatile unsigned int cache_lock;
 
-static open_fn    orig_open, orig_open64;
-static read_fn    orig_read;
-static lseek_fn   orig_lseek;
-static lseek64_fn orig_lseek64;
-static close_fn   orig_close;
-static xstat_fn   orig_xstat, orig_xstat64;
-static fxstat_fn  orig_fxstat;
-static int        got_patched;
+extern int       open64(const char *, int, ...);
+extern long long lseek64(int, long long, int);
+extern int       __fxstat(int, int, void *);
+
+static void *saved_got_open, *saved_got_open64, *saved_got_read;
+static void *saved_got_lseek, *saved_got_lseek64, *saved_got_close;
+static void *saved_got_fxstat;
+static int   got_patched;
 
 static struct rx3_hook unload_hook, stopreader_hook;
 static pe_unload_fn orig_pe_unload;
@@ -134,12 +134,11 @@ static void str_copy(char *dst, const char *src, size_t cap)
 
 static uint64_t read_mem_available_bytes(void)
 {
-    if (!orig_open || !orig_read || !orig_close) return 0;
-    int fd = orig_open("/proc/meminfo", O_RDONLY, 0);
+    int fd = open("/proc/meminfo", O_RDONLY, 0);
     if (fd < 0) return 0;
     char buf[1024];
-    ssize_t n = orig_read(fd, buf, sizeof(buf) - 1u);
-    orig_close(fd);
+    ssize_t n = read(fd, buf, sizeof(buf) - 1u);
+    close(fd);
     if (n <= 0) return 0;
     buf[n] = '\0';
 
@@ -251,12 +250,12 @@ static int hook_open_common(open_fn orig, const char *path, int flags, int mode)
 
 static int hook_open(const char *path, int flags, int mode)
 {
-    return hook_open_common(orig_open, path, flags, mode);
+    return hook_open_common(open, path, flags, mode);
 }
 
 static int hook_open64(const char *path, int flags, int mode)
 {
-    return hook_open_common(orig_open64, path, flags, mode);
+    return hook_open_common(open64, path, flags, mode);
 }
 
 static ssize_t hook_read(int fd, void *buf, size_t count)
@@ -286,7 +285,7 @@ static ssize_t hook_read(int fd, void *buf, size_t count)
     }
     lock_release();
 
-    ssize_t got = orig_read(fd, buf, count);
+    ssize_t got = read(fd, buf, count);
     if (got > 0) {
         lock_acquire();
         int idx2 = fd_lookup_idx(fd);
@@ -345,7 +344,7 @@ static long long hook_lseek64(int fd, long long offset, int whence)
     }
     lock_release();
 
-    long long res = orig_lseek64(fd, offset, whence);
+    long long res = lseek64(fd, offset, whence);
     if (res >= 0) {
         lock_acquire();
         int idx2 = fd_lookup_idx(fd);
@@ -363,12 +362,12 @@ static off_t hook_lseek(int fd, off_t offset, int whence)
 static int hook_close(int fd)
 {
     fd_unregister(fd);
-    return orig_close(fd);
+    return close(fd);
 }
 
 static int hook_fxstat(int ver, int fd, void *st)
 {
-    int r = orig_fxstat(ver, fd, st);
+    int r = __fxstat(ver, fd, st);
     lock_acquire();
     int idx = fd_lookup_idx(fd);
     if (idx >= 0) {
@@ -384,16 +383,6 @@ static int hook_fxstat(int ver, int fd, void *st)
     }
     lock_release();
     return r;
-}
-
-static int hook_xstat(int ver, const char *path, void *st)
-{
-    return orig_xstat(ver, path, st);
-}
-
-static int hook_xstat64(int ver, const char *path, void *st)
-{
-    return orig_xstat64(ver, path, st);
 }
 
 static int patch_got_slot(unsigned long got_addr, void *new_fn, void **save_orig)
@@ -430,7 +419,7 @@ static void run_cache_job(void *arg)
     unsigned int d = ctx->deck;
     uint32_t gen = ctx->gen;
 
-    int fd = orig_open(ctx->path, O_RDONLY, 0);
+    int fd = open(ctx->path, O_RDONLY, 0);
     if (fd < 0) {
         if (svc) svc->log_line("track-ramcache: open failed, skipping");
         lock_acquire();
@@ -439,10 +428,10 @@ static void run_cache_job(void *arg)
         goto out;
     }
 
-    off_t fsz = orig_lseek(fd, 0, SEEK_END);
-    orig_lseek(fd, 0, SEEK_SET);
+    off_t fsz = lseek(fd, 0, SEEK_END);
+    lseek(fd, 0, SEEK_SET);
     if (fsz <= 0 || (uint64_t)fsz > (uint64_t)RC_MAX_FILE_BYTES) {
-        orig_close(fd);
+        close(fd);
         if (svc) svc->log_number("track-ramcache: size out of range, skipping bytes = ",
                                  fsz > 0 ? (unsigned long)fsz : 0ul);
         lock_acquire();
@@ -453,7 +442,7 @@ static void run_cache_job(void *arg)
 
     uint64_t avail = read_mem_available_bytes();
     if (avail && avail < (uint64_t)fsz + RC_MIN_FREE_BYTES) {
-        orig_close(fd);
+        close(fd);
         if (svc) svc->log_line("track-ramcache: low MemAvailable, skipping");
         lock_acquire();
         if (deck_cache[d].gen == gen) deck_cache[d].state = CACHE_SKIPPED;
@@ -464,7 +453,7 @@ static void run_cache_job(void *arg)
     uint8_t *buf = mmap(0, (size_t)fsz, PROT_READ | PROT_WRITE,
                         MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
     if (buf == MAP_FAILED) {
-        orig_close(fd);
+        close(fd);
         lock_acquire();
         if (deck_cache[d].gen == gen) deck_cache[d].state = CACHE_SKIPPED;
         lock_release();
@@ -476,17 +465,17 @@ static void run_cache_job(void *arg)
         if (__atomic_load_n(&deck_cache[d].gen, __ATOMIC_ACQUIRE) != gen) {
             /* Newer track loaded on this deck: abort cleanly */
             munmap(buf, (size_t)fsz);
-            orig_close(fd);
+            close(fd);
             goto out;
         }
         size_t want = (size_t)fsz - total;
         if (want > RC_CHUNK_BYTES) want = RC_CHUNK_BYTES;
-        ssize_t got = orig_read(fd, buf + total, want);
+        ssize_t got = read(fd, buf + total, want);
         if (got <= 0) break;
         total += (size_t)got;
         usleep(500u); /* yield briefly to keep audio thread priority smooth */
     }
-    orig_close(fd);
+    close(fd);
 
     if (total != (size_t)fsz) {
         munmap(buf, (size_t)fsz);
@@ -583,15 +572,13 @@ static int start(const struct rx3_services *services)
         return 0;
     }
 
-    patch_got_slot(GOT_OPEN,    (void *)hook_open,    (void **)&orig_open);
-    patch_got_slot(GOT_OPEN64,  (void *)hook_open64,  (void **)&orig_open64);
-    patch_got_slot(GOT_READ,    (void *)hook_read,    (void **)&orig_read);
-    patch_got_slot(GOT_LSEEK,   (void *)hook_lseek,   (void **)&orig_lseek);
-    patch_got_slot(GOT_LSEEK64, (void *)hook_lseek64, (void **)&orig_lseek64);
-    patch_got_slot(GOT_CLOSE,   (void *)hook_close,   (void **)&orig_close);
-    patch_got_slot(GOT_FXSTAT,  (void *)hook_fxstat,  (void **)&orig_fxstat);
-    patch_got_slot(GOT_XSTAT,   (void *)hook_xstat,   (void **)&orig_xstat);
-    patch_got_slot(GOT_XSTAT64, (void *)hook_xstat64, (void **)&orig_xstat64);
+    patch_got_slot(GOT_OPEN,    (void *)hook_open,    &saved_got_open);
+    patch_got_slot(GOT_OPEN64,  (void *)hook_open64,  &saved_got_open64);
+    patch_got_slot(GOT_READ,    (void *)hook_read,    &saved_got_read);
+    patch_got_slot(GOT_LSEEK,   (void *)hook_lseek,   &saved_got_lseek);
+    patch_got_slot(GOT_LSEEK64, (void *)hook_lseek64, &saved_got_lseek64);
+    patch_got_slot(GOT_CLOSE,   (void *)hook_close,   &saved_got_close);
+    patch_got_slot(GOT_FXSTAT,  (void *)hook_fxstat,  &saved_got_fxstat);
     got_patched = 1;
 
     orig_pe_unload = (pe_unload_fn)svc->hook(&unload_hook, ADDR_PLAYENGINE_UNLOAD,
@@ -611,15 +598,13 @@ static void stop(void)
         svc->release_loader(&deck_cache[0]);
     }
     if (got_patched) {
-        restore_got_slot(GOT_OPEN,    (void *)orig_open);
-        restore_got_slot(GOT_OPEN64,  (void *)orig_open64);
-        restore_got_slot(GOT_READ,    (void *)orig_read);
-        restore_got_slot(GOT_LSEEK,   (void *)orig_lseek);
-        restore_got_slot(GOT_LSEEK64, (void *)orig_lseek64);
-        restore_got_slot(GOT_CLOSE,   (void *)orig_close);
-        restore_got_slot(GOT_FXSTAT,  (void *)orig_fxstat);
-        restore_got_slot(GOT_XSTAT,   (void *)orig_xstat);
-        restore_got_slot(GOT_XSTAT64, (void *)orig_xstat64);
+        restore_got_slot(GOT_OPEN,    saved_got_open);
+        restore_got_slot(GOT_OPEN64,  saved_got_open64);
+        restore_got_slot(GOT_READ,    saved_got_read);
+        restore_got_slot(GOT_LSEEK,   saved_got_lseek);
+        restore_got_slot(GOT_LSEEK64, saved_got_lseek64);
+        restore_got_slot(GOT_CLOSE,   saved_got_close);
+        restore_got_slot(GOT_FXSTAT,  saved_got_fxstat);
         got_patched = 0;
     }
     for (int d = 0; d < 2; d++) {
