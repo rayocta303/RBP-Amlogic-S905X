@@ -45,7 +45,7 @@ if [ "$MOD_CORE" = "1" ] && [ -f "$CORE_FILE" ]; then
     # Build RX3_RUNTIME_MODULE_SET ("<on>|<off>") for rx3-toolkit modules
     if [ -z "${RX3_RUNTIME_MODULE_SET:-}" ]; then
         _tk_on=""
-        _tk_off="samples"
+        _tk_off="samples colorfx-dual"
         [ "${MOD_KEYSHIFT:-1}" = "1" ] && _tk_on="$_tk_on keyshift" || _tk_off="$_tk_off keyshift"
         [ "${MOD_KEY_SYNC:-1}" = "1" ] && _tk_on="$_tk_on key-sync" || _tk_off="$_tk_off key-sync"
         [ "${MOD_KEY_MATCH:-1}" = "1" ] && _tk_on="$_tk_on key-match" || _tk_off="$_tk_off key-match"
