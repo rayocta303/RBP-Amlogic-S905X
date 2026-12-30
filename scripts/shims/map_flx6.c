@@ -489,25 +489,48 @@ static int flx6_cfx_from_name(const char *name)
      return K_FILTER;
 }
 
+static int flx6_cfx_type_from_key(int key)
+{
+     switch (key) {
+     case K_FILTER:  return 1;
+     case K_NOISE:   return 2;
+     case K_SWEEP:   return 3;
+     case K_DUBECHO: return 4;
+     case K_SPACE:   return 5;
+     case K_CRUSH:   return 6;
+     default:        return 0;
+     }
+}
+
+static int rbp_get_cfx_type(void)
+{
+     if (!is_rbp_process()) return -1;
+     return (int)(((unsigned int (*)(void *, unsigned int))0x0004e37cu)(0, 0u) & 0xffu);
+}
+
 static void flx6_select_cfx_slot(int slot)
 {
      if (slot < 0 || slot >= 4) return;
      int key = flx6_cfx_slots[slot];
      if (key <= 0) return;
 
-     send_rx_key(key, OP_PRESS, 1, 0);
-     send_rx_key(key, OP_RELEASE, 1, 0);
-     send_rx_key(key, OP_PRESS, 2, 0);
-     send_rx_key(key, OP_RELEASE, 2, 0);
+     int want_type = flx6_cfx_type_from_key(key);
+     int cur_type = rbp_get_cfx_type();
+     if (cur_type != want_type) {
+          send_rx_key(key, OP_PRESS, 1, 0);
+          send_rx_key(key, OP_RELEASE, 1, 0);
+          send_rx_key(key, OP_PRESS, 2, 0);
+          send_rx_key(key, OP_RELEASE, 2, 0);
+     }
      flx6_active_cfx_slot = slot;
      flx6_knobs.active_cfx_slot = slot;
      flx6_knobs_dirty = 1;
 
-     klog("knobshim2: FLX6 SHIFT+CUE%d -> Color FX Slot %d: %s (0x%04x)\n",
-          slot + 1, slot + 1, flx6_cfx_name(key), key);
+     klog("knobshim2: FLX6 SHIFT+CUE%d -> Color FX Slot %d: %s (0x%04x, cur=%d->want=%d)\n",
+          slot + 1, slot + 1, flx6_cfx_name(key), key, cur_type, want_type);
 }
 
-static void flx6_load_fx_config(void)
+static void flx6_load_fx_config(int apply_live)
 {
      const char *path = "/run/rblive4/flx6_fx.conf";
      FILE *f = fopen(path, "r");
@@ -517,6 +540,8 @@ static void flx6_load_fx_config(void)
      }
      if (!f) return;
 
+     int prev_active_key = (flx6_active_cfx_slot >= 0 && flx6_active_cfx_slot < 4)
+                           ? flx6_cfx_slots[flx6_active_cfx_slot] : 0;
      int changed = 0;
      char line[128];
      while (fgets(line, sizeof line, f)) {
@@ -566,6 +591,10 @@ static void flx6_load_fx_config(void)
      fclose(f);
      if (changed)
           klog("knobshim2: FLX6 FX configuration updated from %s\n", path);
+     if (apply_live && flx6_active_cfx_slot >= 0 && flx6_active_cfx_slot < 4 &&
+         flx6_cfx_slots[flx6_active_cfx_slot] != prev_active_key) {
+          flx6_select_cfx_slot(flx6_active_cfx_slot);
+     }
 }
 
 static void flx6_log_only(int ch, int note)
@@ -1334,7 +1363,7 @@ static void flx6_startup(void)
      flx6_deck_layer[0] = CH_DECK1;
      flx6_deck_layer[1] = CH_DECK2;
 
-     flx6_load_fx_config();
+     flx6_load_fx_config(0);
      flx6_load_knobs_state();
 
      /* Seed all mixer knobs and faders into RBP immediately upon startup */
@@ -1995,7 +2024,7 @@ static void flx6_tick(void)
           static int fx_reload_div = 0;
           if (++fx_reload_div >= 2) {
                fx_reload_div = 0;
-               flx6_load_fx_config();
+               flx6_load_fx_config(1);
           }
           midi_note(CH_DECK1, N_DECK_STATE, (flx6_deck_layer[0] == CH_DECK1) ? 0x7F : 0x00);
           midi_note(CH_DECK3, N_DECK_STATE, (flx6_deck_layer[0] == CH_DECK3) ? 0x7F : 0x00);
