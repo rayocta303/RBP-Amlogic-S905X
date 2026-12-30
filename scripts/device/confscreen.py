@@ -547,6 +547,103 @@ def fader_curve_write(curve):
     return True, "channel fader curve set to %s" % ("Exponential (Slow)", "Linear", "Fast (Log)")[curve]
 
 
+CFX_OPTIONS = (
+    ("filter", "Filter"),
+    ("dubecho", "Dub Echo"),
+    ("noise", "Noise"),
+    ("space", "Space"),
+    ("crush", "Crush"),
+    ("sweep", "Sweep"),
+)
+BFX_TYPES = (
+    (0, "Delay"),
+    (1, "Echo"),
+    (2, "Ping Pong"),
+    (3, "Spiral"),
+    (4, "Helix"),
+    (5, "Reverb"),
+    (6, "Flanger"),
+    (7, "Phaser"),
+    (8, "Filter"),
+    (9, "Trans"),
+    (10, "Roll"),
+    (11, "Slip Roll"),
+    (12, "Pitch"),
+    (13, "Vinyl Brake"),
+)
+BFX_CHANNELS = (
+    (0, "Deck 1 (CH1)"),
+    (1, "Deck 2 (CH2)"),
+    (5, "Master"),
+)
+_FX_DEFAULT_CFX = ["filter", "dubecho", "noise", "space"]
+_FX_DEFAULT_BFX = [(0, 0), (1, 0), (3, 0), (5, 1), (6, 1), (10, 1)]
+
+
+def flx6_fx_read():
+    cfx = list(_FX_DEFAULT_CFX)
+    bfx = list(_FX_DEFAULT_BFX)
+    valid_cfx = {k for k, _ in CFX_OPTIONS}
+    for p in (os.path.join(RUN_DIR, "flx6_fx.conf"), os.path.join(DEPLOY_ROOT, "flx6_fx.conf")):
+        raw = _text(p)
+        if not raw:
+            continue
+        for line in raw.splitlines():
+            line = line.strip()
+            if not line or line.startswith("#") or "=" not in line:
+                continue
+            k, v = [x.strip() for x in line.split("=", 1)]
+            if k.startswith("cfx_slot") and len(k) == 9 and k[8].isdigit():
+                idx = int(k[8]) - 1
+                if 0 <= idx < 4 and v.lower() in valid_cfx:
+                    cfx[idx] = v.lower()
+            elif k.startswith("bfx_slot") and len(k) >= 12 and k[8].isdigit():
+                idx = int(k[8]) - 1
+                if 0 <= idx < 6:
+                    try:
+                        iv = int(v)
+                    except ValueError:
+                        continue
+                    if k.endswith("_type") and 0 <= iv < 14:
+                        bfx[idx] = (iv, bfx[idx][1])
+                    elif k.endswith("_ch") and iv in (0, 1, 5):
+                        bfx[idx] = (bfx[idx][0], iv)
+        break
+    return {"cfx": cfx, "bfx": bfx}
+
+
+def flx6_fx_write(cfx, bfx):
+    valid_cfx = {k for k, _ in CFX_OPTIONS}
+    if len(cfx) != 4 or any(c not in valid_cfx for c in cfx):
+        return False, "invalid Color FX selection"
+    if len(bfx) != 6 or any(not (0 <= t < 14) or ch not in (0, 1, 5) for t, ch in bfx):
+        return False, "invalid Beat FX slot selection"
+    lines = [
+        "# /run/rblive4/flx6_fx.conf & /opt/rblive4/flx6_fx.conf",
+        "# DDJ-FLX6 Sound Color FX & Beat FX Configuration",
+        "",
+    ]
+    for i, c in enumerate(cfx, 1):
+        lines.append("cfx_slot%d=%s" % (i, c))
+    lines.append("")
+    for i, (t, ch) in enumerate(bfx, 1):
+        lines.append("bfx_slot%d_type=%d" % (i, t))
+        lines.append("bfx_slot%d_ch=%d" % (i, ch))
+    body = "\n".join(lines) + "\n"
+    wrote = False
+    for p in (os.path.join(RUN_DIR, "flx6_fx.conf"), os.path.join(DEPLOY_ROOT, "flx6_fx.conf")):
+        try:
+            os.makedirs(os.path.dirname(p), exist_ok=True)
+            with open(p, "w") as f:
+                f.write(body)
+            wrote = True
+        except OSError:
+            pass
+    if not wrote:
+        return False, "could not write flx6_fx.conf"
+    return True, "FX Rack & Color FX saved (hot-reloaded)"
+
+
 def xfader_read():
     en, rev = 1, 0
     run_en = os.path.join(RUN_DIR, "xfader_enable")
@@ -2330,6 +2427,66 @@ def render(conf, pid, frames, rate, facts, services, switches, depth, req_host="
     else:
         a("%s (%s)" % ("THRU" if xf_en == 0 else "ON", "Reverse" if xf_rev else "Normal"))
     a('</td><td class=h>THRU disables crossfader</td></tr></table>')
+
+    fx_cfg = flx6_fx_read()
+    a('<section id=fxconfig style="margin-top:16px">')
+    a('<h2>FX Rack &amp; Color FX (DDJ-FLX6)</h2>')
+    a('<p class=note>Atur mapping <b>Sound Color FX</b> (SHIFT + Headphone CUE) dan <b>Beat FX Rack 1 &amp; 2</b>. Perubahan langsung aktif tanpa restart.</p>')
+    if auth["writes"]:
+        a('<form method=post action=/fx_config>')
+    a('<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:12px">')
+    a('<div><h3 style="margin:6px 0">Sound Color FX (SHIFT + CUE)</h3><table>')
+    cfx_labels = (
+        "Slot 1 (SHIFT + CUE 3)",
+        "Slot 2 (SHIFT + CUE 2)",
+        "Slot 3 (SHIFT + CUE 1)",
+        "Slot 4 (SHIFT + CUE 4)",
+    )
+    for i, lbl in enumerate(cfx_labels):
+        cur_c = fx_cfg["cfx"][i]
+        a('<tr><td class=k>%s</td><td class=v>' % esc(lbl))
+        if auth["writes"]:
+            opts = "".join('<option value="%s"%s>%s</option>'
+                           % (esc(k), " selected" if k == cur_c else "", esc(name))
+                           for k, name in CFX_OPTIONS)
+            a('<select name="cfx%d">%s</select>' % (i + 1, opts))
+        else:
+            a(esc(dict(CFX_OPTIONS).get(cur_c, cur_c)))
+        a('</td></tr>')
+    a('</table></div>')
+
+    for rack_idx, (rack_title, slot_range) in enumerate((
+        ("Beat FX Rack 1 (FX1)", range(0, 3)),
+        ("Beat FX Rack 2 (FX2)", range(3, 6)),
+    )):
+        a('<div><h3 style="margin:6px 0">%s</h3><table>' % esc(rack_title))
+        for s_idx in slot_range:
+            cur_t, cur_ch = fx_cfg["bfx"][s_idx]
+            slot_num = s_idx + 1
+            a('<tr><td class=k>Slot %d</td><td class=v style="white-space:nowrap">' % slot_num)
+            if auth["writes"]:
+                t_opts = "".join('<option value="%d"%s>%s</option>'
+                                 % (tid, " selected" if tid == cur_t else "", esc(tname))
+                                 for tid, tname in BFX_TYPES)
+                c_opts = "".join('<option value="%d"%s>%s</option>'
+                                 % (cid, " selected" if cid == cur_ch else "", esc(cname))
+                                 for cid, cname in BFX_CHANNELS)
+                a('<select name="bfx%d_type">%s</select> '
+                  '<select name="bfx%d_ch">%s</select>'
+                  % (slot_num, t_opts, slot_num, c_opts))
+            else:
+                a("%s (%s)" % (esc(dict(BFX_TYPES).get(cur_t, str(cur_t))),
+                               esc(dict(BFX_CHANNELS).get(cur_ch, str(cur_ch)))))
+            a('</td></tr>')
+        a('</table></div>')
+    a('</div>')
+    if auth["writes"]:
+        a('<div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap">'
+          '<button type=submit name=action value=save class=cur>Save FX Config</button>'
+          '<button type=submit name=action value=reset>Reset Default</button>'
+          '</div></form>')
+    a('</section>')
+
     render_settings(a, conf, "rbp", auth)
     # The depth pair is the one reading that spans two sources -- the lie in the conf and the
     # word inside the deployed player -- so it is not a row in either schema group. Shown,
@@ -2520,7 +2677,7 @@ class Handler(BaseHTTPRequestHandler):
                 self.wfile.write(raw_w)
         elif path in ("/share", "/mode", "/input", "/preview", "/switch", "/restart", "/service",
                       "/boot", "/set", "/wifi/scan", "/wifi/connect", "/wifi/hotspot", "/wifi/forget",
-                      "/sampler/upload", "/sampler/clear", "/fader_curve", "/xfader"):
+                      "/sampler/upload", "/sampler/clear", "/fader_curve", "/xfader", "/fx_config"):
             # A state change is never a GET. Refused as a METHOD here, so that no handler
             # can later be got wrong into acting on one -- which is the bug the viewer's
             # own page has, where /session, /input and /mode are state-changing GETs.
@@ -2572,6 +2729,8 @@ class Handler(BaseHTTPRequestHandler):
             self._fader_curve(form)
         elif path == "/xfader":
             self._xfader(form)
+        elif path == "/fx_config":
+            self._fx_config(form)
         else:
             self._send(404, self._msg("no such page here",
                                       'Try <a href="/">/</a> instead.'))
@@ -2900,6 +3059,28 @@ class Handler(BaseHTTPRequestHandler):
         ok, msg = xfader_write(form.get("mode", "").strip())
         set_flash(("crossfader: " if ok else "FAILED: ") + msg)
         self._redirect("/#rbpsettings")
+
+    def _fx_config(self, form):
+        action = form.get("action", "save").strip()
+        if action == "reset":
+            ok, msg = flx6_fx_write(list(_FX_DEFAULT_CFX), list(_FX_DEFAULT_BFX))
+        else:
+            cfx = [form.get("cfx%d" % i, _FX_DEFAULT_CFX[i - 1]).strip().lower() for i in range(1, 5)]
+            bfx = []
+            for i in range(1, 7):
+                dt, dch = _FX_DEFAULT_BFX[i - 1]
+                try:
+                    t = int(form.get("bfx%d_type" % i, str(dt)))
+                except ValueError:
+                    t = -1
+                try:
+                    ch = int(form.get("bfx%d_ch" % i, str(dch)))
+                except ValueError:
+                    ch = -1
+                bfx.append((t, ch))
+            ok, msg = flx6_fx_write(cfx, bfx)
+        set_flash(("FX config: " if ok else "FAILED: ") + msg)
+        self._redirect("/#fxconfig")
 
     def _set(self, form):
         """Save ONE setting, through confedit -- which validates it by type, locks the file,
