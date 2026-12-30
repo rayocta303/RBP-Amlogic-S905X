@@ -207,8 +207,8 @@ static void sp_row(const struct menu_view *v, const struct settings_state *S, in
     sp_fill(v, fx0, fy0, fx1, fy1, face);
     sp_frame(v, fx0, fy0, fx1, fy1, ink);
 
-    if (row == ST_ROW_USB1 || row == ST_ROW_USB2) {
-        /* Large 2-column USB eject card: label centred on top, stick name centred below. */
+    /* Every tile in the 2-column grid & USB row: 2-line centred card (label on top, value below). */
+    {
         int gap = 6;
         int top_y = fy0 + ((fy1 - fy0) - (2 * MENU_FONT_LINE + gap)) / 2;
         int bot_y = top_y + MENU_FONT_LINE + gap;
@@ -226,41 +226,25 @@ static void sp_row(const struct menu_view *v, const struct settings_state *S, in
         vpen = fx0 + ((fx1 - fx0) - vw) / 2;
         if (vpen < fx0 + SP_LABEL_X) vpen = fx0 + SP_LABEL_X;
         sp_text(v, vpen, bot_y, clipped, face, ink, fx0 + 4, fx1 - 4);
-        return;
     }
+}
 
-    /* THE LABEL, LEFT-ALIGNED against the row's own left edge, and the value RIGHT-ALIGNED
-     * against the mark. A centred pair would drift apart as the two strings changed
-     * length, and a settings list is read down the left edge. */
+static void sp_hdr_btn(const struct menu_view *v, int row, const char *text, int pressed)
+{
+    unsigned int face, ink;
+    int rx0, ry0, rx1, ry1, fx0, fy0, fx1, fy1, w, pen, line_fy;
+
+    face = menu_pixel(v->bpp, pressed ? MENU_BTN_PRESSED : MENU_BTN);
+    ink  = menu_pixel(v->bpp, pressed ? MENU_LABEL_PRESSED : MENU_LABEL);
+    settings_row_rect(row, &rx0, &ry0, &rx1, &ry1);
+    sp_rect(v, rx0, ry0, rx1 + 1, ry1 + 1, &fx0, &fy0, &fx1, &fy1);
+    sp_fill(v, fx0, fy0, fx1, fy1, face);
+    sp_frame(v, fx0, fy0, fx1, fy1, ink);
+    w = menu_text_width(text);
+    pen = fx0 + ((fx1 - fx0) - w) / 2;
+    if (pen < fx0 + 4) pen = fx0 + 4;
     line_fy = fy0 + ((fy1 - fy0) - MENU_FONT_LINE) / 2;
-    lx0 = sp_fx(v, SB_ROW_X0) + SP_LABEL_X;
-    lx1 = sp_fx(v, SB_VALUE_X0);
-    sp_text(v, lx0, line_fy, label, face, ink, lx0, lx1);
-
-    /* The value, right-aligned SP_VALUE_RIGHT in from the row's own right edge -- the
-     * padding the operator asked for, and the same number the label has on its side. There
-     * is nothing else at this end of the row: the marks are gone (settings_paint.h). */
-    vx0 = sp_fx(v, SB_VALUE_X0);
-    vx1 = sp_fx(v, SB_VALUE_X1 + 1) - (SP_VALUE_RIGHT * v->dw) / SB_W;
-
-    {
-        /* CLIPPED, because a USB row's value is the STICK'S OWN NAME (settings_zone.h) and a
-         * name is the operator's to write: the size refusal measures "EMPTY" -- what every
-         * USB row is guaranteed to read -- and cuts any longer name to what is left, rather
-         * than refusing a view because somebody labelled their stick at length. The table rows
-         * fit by construction and the clip is a no-op for them. */
-        char clipped[ST_NAME_MAX + 1];
-
-        settings_text_clip(settings_row_text(row, S), vx1 - vx0, clipped,
-                           (int)sizeof clipped);
-        {
-            int pen = vx1 - menu_text_width(clipped);
-
-            if (pen < vx0)
-                pen = vx0;             /* the refusal should make this unreachable */
-            sp_text(v, pen, line_fy, clipped, face, ink, vx0, vx1);
-        }
-    }
+    sp_text(v, pen, line_fy, text, face, ink, fx0 + 2, fx1 - 2);
 }
 
 /* --- the picture ------------------------------------------------------------- */
@@ -293,39 +277,24 @@ int settings_paint_ok(const struct menu_view *v)
      * the frames around them. A PROPERTY OF THE SIZE AND NOT OF THE STATE, like
      * every box here keeps -- which is why it is asked once by the caller rather than per
      * pixel here. */
-    if ((SB_ROW_H * v->dh) / SB_H < MENU_FONT_LINE + 2)
+    if ((SB_ROW_H * v->dh) / SB_H < 2 * MENU_FONT_LINE + 8)
         return 0;
     if ((SB_USB_H * v->dh) / SB_H < 2 * MENU_FONT_LINE + 8)
         return 0;
 
-    /* And every row has to hold its own label whole AND its WIDEST VALUE whole -- the
-     * widest and not the one in force, so that a row whose value grew could never take the
-     * whole panel off the glass. */
     for (i = 1; i <= SB_ROWS; i++) {
         const char *lab = settings_row_label(i);
         const char *val = settings_row_widest_value(i);
+        int rx0, ry0, rx1, ry1, fx0, fy0, fx1, fy1;
 
         if (!lab || !val)
             return 0;
-        if (i == ST_ROW_USB1 || i == ST_ROW_USB2) {
-            int rx0, ry0, rx1, ry1, fx0, fy0, fx1, fy1;
-
-            settings_row_rect(i, &rx0, &ry0, &rx1, &ry1);
-            sp_rect(v, rx0, ry0, rx1 + 1, ry1 + 1, &fx0, &fy0, &fx1, &fy1);
-            if (fx1 - fx0 < 2 * SP_LABEL_X + menu_text_width(lab))
-                return 0;
-            if (fx1 - fx0 < 2 * SP_LABEL_X + menu_text_width(val))
-                return 0;
-        } else {
-            int lx0 = sp_fx(v, SB_ROW_X0), lx1 = sp_fx(v, SB_VALUE_X0);
-            int vx0 = sp_fx(v, SB_VALUE_X0), vx1 = sp_fx(v, SB_VALUE_X1 + 1);
-            int vpad = (SP_VALUE_RIGHT * v->dw) / SB_W;
-
-            if (lx1 - lx0 < 2 * SP_LABEL_X + menu_text_width(lab))
-                return 0;
-            if (vx1 - vx0 < vpad + menu_text_width(val))
-                return 0;
-        }
+        settings_row_rect(i, &rx0, &ry0, &rx1, &ry1);
+        sp_rect(v, rx0, ry0, rx1 + 1, ry1 + 1, &fx0, &fy0, &fx1, &fy1);
+        if (fx1 - fx0 < 2 * SP_LABEL_X + menu_text_width(lab))
+            return 0;
+        if (fx1 - fx0 < 2 * SP_LABEL_X + menu_text_width(val))
+            return 0;
     }
     return 1;
 }
@@ -338,7 +307,7 @@ void settings_paint(const struct menu_view *v, const struct settings_state *S,
 
     if (!settings_paint_ok(v))
         return;
-    if (pressed_row < 0 || pressed_row > SB_ROWS)
+    if (pressed_row < 0 || pressed_row > SB_ALL_ITEMS)
         pressed_row = 0;
     if (flash_row < 0 || flash_row > SB_ROWS)
         flash_row = 0;
@@ -369,6 +338,9 @@ void settings_paint(const struct menu_view *v, const struct settings_state *S,
         line_fy = ty0 + ((ty1 - ty0) - MENU_FONT_LINE) / 2;
         sp_text(v, (tx0 + tx1 - w) / 2, line_fy, SB_TITLE, fill, ink, tx0, tx1);
     }
+
+    sp_hdr_btn(v, ST_ROW_OPACITY, settings_opacity_text(), pressed_row == ST_ROW_OPACITY);
+    sp_hdr_btn(v, ST_ROW_CLOSE, "CLOSE", pressed_row == ST_ROW_CLOSE);
 
     /* The rule under it, one logical px, across the inner width. */
     sp_rect(v, SB_X0 + SB_BORDER, SB_RULE_Y, SB_X1 + 1 - SB_BORDER, SB_RULE_Y + 1,

@@ -69,6 +69,9 @@
 /* ------------------------------------------------------------------ geometry */
 
 #define SB_ROWS       8
+#define ST_ROW_OPACITY 9
+#define ST_ROW_CLOSE   10
+#define SB_ALL_ITEMS   10
 
 /* The rows, 1-based and in the order they are drawn. THE NUMBER IS ALSO THE ANSWER: a
  * tap reports the row it acted on, so there is no second enum to drift out of step with
@@ -117,12 +120,12 @@
  * "USB 1 & USB 2" (115 px), and the two have to sit in one row with room between them.
  * 640 leaves 458 px of row for the label and 160 px for the value, against 129 and 107 --
  * test_settings.c pins both numbers rather than trusting this comment. */
-#define SB_W        640
-#define SB_H        499         /* 2*3 + 40 + 1 + 2*8 + 84 + 10 + 6*52 + 5*6, exactly */
-#define SB_X0       ((MZ_LOGICAL_W - SB_W) / 2)          /* 320 */
-#define SB_Y0       ((MZ_LOGICAL_H - SB_H) / 2)          /* 150 */
-#define SB_X1       (SB_X0 + SB_W - 1)                   /* 959 */
-#define SB_Y1       (SB_Y0 + SB_H - 1)                   /* 648 */
+#define SB_W        867
+#define SB_H        405         /* 2*3 + 40 + 1 + 2*8 + 82 + 10 + 3*78 + 2*8, exactly */
+#define SB_X0       192
+#define SB_Y0       63
+#define SB_X1       (SB_X0 + SB_W - 1)                   /* 1058 */
+#define SB_Y1       (SB_Y0 + SB_H - 1)                   /* 467 */
 
 /* The box's margin, inside it on all four sides -- PR_BORDER's number and its job, and
  * the box's own edge is the black bed -- the restyle of 2026-10-06 that took the frame off
@@ -131,20 +134,28 @@
 #define SB_PAD       8          /* between the margin and what it holds */
 #define SB_TITLE_H  40
 #define SB_RULE      1
-#define SB_USB_H    84          /* large 2-column USB eject buttons */
-#define SB_USB_GAP  10          /* gap between USB1 STOP and USB2 STOP */
-#define SB_SECTION_GAP 10       /* gap between USB eject row and other settings */
-#define SB_ROW_H    52
-#define SB_ROW_GAP   6
+#define SB_USB_H    82          /* large 2-column USB eject buttons */
+#define SB_USB_GAP  11          /* gap between left & right columns (417 + 11 + 417 = 845) */
+#define SB_SECTION_GAP 10       /* gap between USB eject row and 2x3 settings grid */
+#define SB_ROW_H    78
+#define SB_ROW_GAP   8
 
-#define SB_ROW_X0   (SB_X0 + SB_BORDER + SB_PAD)          /* 331 */
-#define SB_ROW_X1   (SB_X1 - SB_BORDER - SB_PAD)          /* 948 */
+#define SB_ROW_X0   (SB_X0 + SB_BORDER + SB_PAD)          /* 203 */
+#define SB_ROW_X1   (SB_X1 - SB_BORDER - SB_PAD)          /* 1047 */
 
 #define SB_TITLE_Y0 (SB_Y0 + SB_BORDER)
 #define SB_TITLE_Y1 (SB_TITLE_Y0 + SB_TITLE_H - 1)
 #define SB_RULE_Y   (SB_TITLE_Y1 + 1)
 
-#define SB_USB_W    ((SB_ROW_X1 - SB_ROW_X0 + 1 - SB_USB_GAP) / 2) /* 304 */
+/* Header interactive buttons: OPACITY on left, CLOSE on right. */
+#define SB_HDR_Y0     (SB_TITLE_Y0 + 4)
+#define SB_HDR_Y1     (SB_TITLE_Y1 - 4)
+#define SB_HDR_OP_X0  (SB_ROW_X0)
+#define SB_HDR_OP_X1  (SB_HDR_OP_X0 + 160 - 1)
+#define SB_HDR_CL_X1  (SB_ROW_X1)
+#define SB_HDR_CL_X0  (SB_HDR_CL_X1 - 96 + 1)
+
+#define SB_USB_W    ((SB_ROW_X1 - SB_ROW_X0 + 1 - SB_USB_GAP) / 2) /* 417 */
 #define SB_USB_Y0   (SB_RULE_Y + 1 + SB_PAD)
 #define SB_USB_Y1   (SB_USB_Y0 + SB_USB_H - 1)
 #define SB_USB1_X0  (SB_ROW_X0)
@@ -152,8 +163,13 @@
 #define SB_USB2_X0  (SB_USB1_X1 + 1 + SB_USB_GAP)
 #define SB_USB2_X1  (SB_ROW_X1)
 
-/* List row k (0-based, for the 6 non-USB settings) top. */
-#define SB_LIST_ROWS 6
+/* 2-column x 3-row grid below the USB eject buttons. */
+#define SB_COL_W    (SB_USB_W)
+#define SB_COL0_X0  (SB_USB1_X0)
+#define SB_COL0_X1  (SB_USB1_X1)
+#define SB_COL1_X0  (SB_USB2_X0)
+#define SB_COL1_X1  (SB_USB2_X1)
+#define SB_LIST_ROWS 3
 #define SB_ROW_TOP(k) (SB_USB_Y0 + SB_USB_H + SB_SECTION_GAP + (k) * (SB_ROW_H + SB_ROW_GAP))
 
 /* THE VALUE'S OWN RECT, at the right-hand end of the row -- the only part of a row a
@@ -297,6 +313,11 @@ enum {
     ST_TICK_TIMEOUT         /* it dismissed itself */
 };
 int settings_tick(const struct settings_state *S, unsigned long long now_ms, int *act);
+
+/* Opacity control (0..255 alpha for fb0 blit; cycles 100%, 85%, 70%, 55%, 40%). */
+int settings_opacity(void);
+int settings_opacity_step(void);
+const char *settings_opacity_text(void);
 
 /* Drop everything, including a press in flight. pointsrc.c calls this where it calls
  * menu_reset() and fxlist_reset(), for the reason stated there: a box left up by a

@@ -277,6 +277,27 @@ static const char *deck_pair_next(int slot, const struct settings_state *S)
  * ------------------------------------------------------------------------- */
 static int was_down;
 static int open_state;
+static int opacity_idx = 1; /* default 85% so waveform hints remain visible */
+static const int opacity_levels[] = { 255, 217, 179, 140, 102 };
+static const char *const opacity_labels[] = {
+    "OPACITY 100%", "OPACITY 85%", "OPACITY 70%", "OPACITY 55%", "OPACITY 40%"
+};
+#define ST_OPACITY_COUNT ((int)(sizeof(opacity_levels) / sizeof(opacity_levels[0])))
+
+int settings_opacity(void)
+{
+    return opacity_levels[opacity_idx];
+}
+
+int settings_opacity_step(void)
+{
+    return opacity_idx;
+}
+
+const char *settings_opacity_text(void)
+{
+    return opacity_labels[opacity_idx];
+}
 static int press_row;            /* the row the press began on, 1..SB_ROWS, or 0 */
 static int press_value;          /* ...and whether it began on that row's VALUE */
 static int cur_value;            /* the value rect under the finger right now, or 0 */
@@ -459,6 +480,8 @@ int settings_row_live(int row, const struct settings_state *S)
         return 1;
     case ST_ROW_DECK1:
     case ST_ROW_DECK2:
+    case ST_ROW_OPACITY:
+    case ST_ROW_CLOSE:
         /* ALWAYS OPERABLE, and the one row here that does not gate on the unit's state. The
          * mixer row dims because its readout would otherwise claim a route the unit is not
          * taking; this row reads a SETTING -- where the deck goes when external is in force --
@@ -493,27 +516,35 @@ const char *settings_next_value(int row, const struct settings_state *S)
 
 /* ---------------------------------------------------------------- geometry */
 
-static int list_slot_for_row(int row)
+static int grid_pos_for_row(int row, int *col, int *grid_row)
 {
     switch (row) {
-    case ST_ROW_MIXER:   return 0;
-    case ST_ROW_SHARE:   return 1;
-    case ST_ROW_ENCODE:  return 2;
-    case ST_ROW_POINTER: return 3;
-    case ST_ROW_DECK1:   return 4;
-    case ST_ROW_DECK2:   return 5;
-    default:             return -1;
+    case ST_ROW_MIXER:   *col = 0; *grid_row = 0; return 1;
+    case ST_ROW_ENCODE:  *col = 1; *grid_row = 0; return 1;
+    case ST_ROW_SHARE:   *col = 0; *grid_row = 1; return 1;
+    case ST_ROW_POINTER: *col = 1; *grid_row = 1; return 1;
+    case ST_ROW_DECK1:   *col = 0; *grid_row = 2; return 1;
+    case ST_ROW_DECK2:   *col = 1; *grid_row = 2; return 1;
+    default:             return 0;
     }
 }
 
 int settings_row_at(int x, int y)
 {
-    static const int list_rows[SB_LIST_ROWS] = {
-        ST_ROW_MIXER, ST_ROW_SHARE, ST_ROW_ENCODE,
-        ST_ROW_POINTER, ST_ROW_DECK1, ST_ROW_DECK2
+    static const int grid_rows[SB_LIST_ROWS][2] = {
+        { ST_ROW_MIXER, ST_ROW_ENCODE },
+        { ST_ROW_SHARE, ST_ROW_POINTER },
+        { ST_ROW_DECK1, ST_ROW_DECK2 }
     };
     int i;
 
+    if (y >= SB_HDR_Y0 && y <= SB_HDR_Y1) {
+        if (x >= SB_HDR_OP_X0 && x <= SB_HDR_OP_X1)
+            return ST_ROW_OPACITY;
+        if (x >= SB_HDR_CL_X0 && x <= SB_HDR_CL_X1)
+            return ST_ROW_CLOSE;
+        return 0;
+    }
     if (y >= SB_USB_Y0 && y <= SB_USB_Y1) {
         if (x >= SB_USB1_X0 && x <= SB_USB1_X1)
             return ST_ROW_USB1;
@@ -521,35 +552,44 @@ int settings_row_at(int x, int y)
             return ST_ROW_USB2;
         return 0;
     }
-    if (x < SB_ROW_X0 || x > SB_ROW_X1)
-        return 0;
     for (i = 0; i < SB_LIST_ROWS; i++) {
         int y0 = SB_ROW_TOP(i), y1 = y0 + SB_ROW_H - 1;
 
-        if (y >= y0 && y <= y1)
-            return list_rows[i];
+        if (y >= y0 && y <= y1) {
+            if (x >= SB_COL0_X0 && x <= SB_COL0_X1)
+                return grid_rows[i][0];
+            if (x >= SB_COL1_X0 && x <= SB_COL1_X1)
+                return grid_rows[i][1];
+            return 0;
+        }
     }
     return 0;
 }
 
 int settings_value_at(int x, int y)
 {
-    int row = settings_row_at(x, y);
-
-    if (!row)
-        return 0;
-    /* Both USB eject cards are full-button targets for easy touch & 3s hold. */
-    if (row == ST_ROW_USB1 || row == ST_ROW_USB2)
-        return row;
-    if (x < SB_VALUE_X0 || x > SB_VALUE_X1)
-        return 0;                  /* the label half: the frame, and nothing else */
-    return row;
+    /* Every tile/button in the grid & header is a full-box tap target. */
+    return settings_row_at(x, y);
 }
 
 void settings_row_rect(int row, int *x0, int *y0, int *x1, int *y1)
 {
-    int slot;
+    int col = 0, gr = 0;
 
+    if (row == ST_ROW_OPACITY) {
+        if (x0) *x0 = SB_HDR_OP_X0;
+        if (y0) *y0 = SB_HDR_Y0;
+        if (x1) *x1 = SB_HDR_OP_X1;
+        if (y1) *y1 = SB_HDR_Y1;
+        return;
+    }
+    if (row == ST_ROW_CLOSE) {
+        if (x0) *x0 = SB_HDR_CL_X0;
+        if (y0) *y0 = SB_HDR_Y0;
+        if (x1) *x1 = SB_HDR_CL_X1;
+        if (y1) *y1 = SB_HDR_Y1;
+        return;
+    }
     if (row == ST_ROW_USB1) {
         if (x0) *x0 = SB_USB1_X0;
         if (y0) *y0 = SB_USB_Y0;
@@ -564,40 +604,22 @@ void settings_row_rect(int row, int *x0, int *y0, int *x1, int *y1)
         if (y1) *y1 = SB_USB_Y1;
         return;
     }
-    slot = list_slot_for_row(row);
-    if (slot < 0) {
+    if (!grid_pos_for_row(row, &col, &gr)) {
         if (x0) *x0 = 0;
         if (y0) *y0 = 0;
         if (x1) *x1 = -1;
         if (y1) *y1 = -1;
         return;
     }
-    if (x0) *x0 = SB_ROW_X0;
-    if (y0) *y0 = SB_ROW_TOP(slot);
-    if (x1) *x1 = SB_ROW_X1;
-    if (y1) *y1 = SB_ROW_TOP(slot) + SB_ROW_H - 1;
+    if (x0) *x0 = (col == 0) ? SB_COL0_X0 : SB_COL1_X0;
+    if (y0) *y0 = SB_ROW_TOP(gr);
+    if (x1) *x1 = (col == 0) ? SB_COL0_X1 : SB_COL1_X1;
+    if (y1) *y1 = SB_ROW_TOP(gr) + SB_ROW_H - 1;
 }
 
 void settings_value_rect(int row, int *x0, int *y0, int *x1, int *y1)
 {
-    int slot;
-
-    if (row == ST_ROW_USB1 || row == ST_ROW_USB2) {
-        settings_row_rect(row, x0, y0, x1, y1);
-        return;
-    }
-    slot = list_slot_for_row(row);
-    if (slot < 0) {
-        if (x0) *x0 = 0;
-        if (y0) *y0 = 0;
-        if (x1) *x1 = -1;
-        if (y1) *y1 = -1;
-        return;
-    }
-    if (x0) *x0 = SB_VALUE_X0;
-    if (y0) *y0 = SB_ROW_TOP(slot);
-    if (x1) *x1 = SB_VALUE_X1;
-    if (y1) *y1 = SB_ROW_TOP(slot) + SB_ROW_H - 1;
+    settings_row_rect(row, x0, y0, x1, y1);
 }
 
 void settings_box_rect(int *x0, int *y0, int *x1, int *y1)
@@ -714,10 +736,8 @@ int settings_tick(const struct settings_state *S, unsigned long long now_ms, int
      * ([[declined-press-must-still-see-release]]). Deferring costs nothing -- the release
      * closes the panel on its own path a moment later, or leaves it up if it began on a
      * row. */
-    if (!was_down && expired(now_ms)) {
-        settings_close();
-        return ST_TICK_TIMEOUT;
-    }
+    /* Auto-close disabled ("Jangan Auto Close"): stay open until explicitly closed. */
+    (void)expired;
 
     flash_on = hold_row ? flash_phase(now_ms) : 0;
     return hold_row ? ST_TICK_FLASH : ST_TICK_UP;
@@ -785,6 +805,14 @@ int settings_feed(const struct settings_state *S, int down, int x, int y,
             press_row = 0;
             press_value = 0;
             cur_value = 0;
+            if (row == ST_ROW_OPACITY) {
+                opacity_idx = (opacity_idx + 1) % ST_OPACITY_COUNT;
+                return MZ_FEED_TAKEN;
+            }
+            if (row == ST_ROW_CLOSE) {
+                settings_close();
+                return MZ_FEED_TAKEN;
+            }
             if (act)
                 *act = row;
             return MZ_FEED_TAKEN;

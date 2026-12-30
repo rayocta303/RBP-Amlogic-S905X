@@ -323,6 +323,7 @@ struct menu_map {
     int    settings_painted_share;   /* ...and the three viewer switches */
     int    settings_painted_encode;
     int    settings_painted_pointer;
+    int    settings_painted_opacity;
 
     /* THE BEAT FX PICKER'S PLANE -- a drm_band of its own at the picker's size, the
      * drawers' arrangement and for their reason: fx_paint.h's contract is that the
@@ -1050,7 +1051,8 @@ static int menu_settings_changed(int row, unsigned usb, unsigned mixer, unsigned
            g.settings_painted_decks != (int)decks ||
            g.settings_painted_share != S->share_on ||
            g.settings_painted_encode != S->encode_hw ||
-           g.settings_painted_pointer != S->pointer_on;
+           g.settings_painted_pointer != S->pointer_on ||
+           g.settings_painted_opacity != settings_opacity_step();
 }
 
 /* Build the panel OFF THE LOCK and publish it by swapping the two pointers under it --
@@ -1104,6 +1106,7 @@ static void menu_settings_build(void)
     g.settings_painted_share   = S.share_on;
     g.settings_painted_encode  = S.encode_hw;
     g.settings_painted_pointer = S.pointer_on;
+    g.settings_painted_opacity = settings_opacity_step();
     g.settings_valid = 1;
     g.settings_pending = 1;
     pthread_mutex_unlock(&g_lock);
@@ -1147,15 +1150,46 @@ static void menu_settings_publish(void)
     }
 
     {
-        int y;
+        int x, y;
+        int op = settings_opacity();
         unsigned char *dst = (unsigned char *)g.fb_pix
             + ((size_t)menu_settings_by() * (size_t)g.fb_pitch
-               + (size_t)menu_settings_bx()) * (size_t)(g.view.bpp / 8);
+               + (size_t)menu_settings_bx()) * (size_t)bpp;
 
-        for (y = 0; y < g.settings_buf_h; y++)
-            memcpy(dst + (size_t)y * (size_t)g.fb_pitch * (size_t)bpp,
-                   src + (size_t)y * (size_t)g.settings_buf_w * (size_t)bpp,
-                   (size_t)g.settings_buf_w * (size_t)bpp);
+        if (op >= 255) {
+            for (y = 0; y < g.settings_buf_h; y++)
+                memcpy(dst + (size_t)y * (size_t)g.fb_pitch * (size_t)bpp,
+                       src + (size_t)y * (size_t)g.settings_buf_w * (size_t)bpp,
+                       (size_t)g.settings_buf_w * (size_t)bpp);
+        } else if (bpp == 4) {
+            unsigned int a = (unsigned int)op + 1u;
+            unsigned int inv = 256u - a;
+            for (y = 0; y < g.settings_buf_h; y++) {
+                const uint32_t *srow = (const uint32_t *)(src + (size_t)y * (size_t)g.settings_buf_w * 4u);
+                uint32_t *drow = (uint32_t *)(dst + (size_t)y * (size_t)g.fb_pitch * 4u);
+                for (x = 0; x < g.settings_buf_w; x++) {
+                    uint32_t s = srow[x], d = drow[x];
+                    uint32_t r = (((s >> 16) & 0xffu) * a + ((d >> 16) & 0xffu) * inv) >> 8;
+                    uint32_t gch = (((s >> 8) & 0xffu) * a + ((d >> 8) & 0xffu) * inv) >> 8;
+                    uint32_t b = ((s & 0xffu) * a + (d & 0xffu) * inv) >> 8;
+                    drow[x] = (d & 0xff000000u) | (r << 16) | (gch << 8) | b;
+                }
+            }
+        } else {
+            unsigned int a = (unsigned int)op + 1u;
+            unsigned int inv = 256u - a;
+            for (y = 0; y < g.settings_buf_h; y++) {
+                const uint16_t *srow = (const uint16_t *)(src + (size_t)y * (size_t)g.settings_buf_w * 2u);
+                uint16_t *drow = (uint16_t *)(dst + (size_t)y * (size_t)g.fb_pitch * 2u);
+                for (x = 0; x < g.settings_buf_w; x++) {
+                    uint16_t s = srow[x], d = drow[x];
+                    uint32_t r = (((s >> 11) & 0x1fu) * a + ((d >> 11) & 0x1fu) * inv) >> 8;
+                    uint32_t gch = (((s >> 5) & 0x3fu) * a + ((d >> 5) & 0x3fu) * inv) >> 8;
+                    uint32_t b = ((s & 0x1fu) * a + (d & 0x1fu) * inv) >> 8;
+                    drow[x] = (uint16_t)((r << 11) | (gch << 5) | b);
+                }
+            }
+        }
     }
 }
 
@@ -1189,6 +1223,7 @@ static void menu_settings_repaint(void)
     g.settings_painted_share   = S.share_on;
     g.settings_painted_encode  = S.encode_hw;
     g.settings_painted_pointer = S.pointer_on;
+    g.settings_painted_opacity = settings_opacity_step();
 }
 
 /* Everything the panel does per tick. One entry point for both routes, so the tick cannot
